@@ -25,3 +25,11 @@ extends Resource
 @export var ball_speedup := 1.06
 ## Bounce angle at the very end of a paddle, in degrees from horizontal.
 @export_range(0.0, 80.0) var max_bounce_angle := 55.0
+
+@export_group("CPU")
+## Top speed of the CPU's paddle. It cannot go beyond paddle_speed.
+@export var cpu_speed := 320.0
+## Time before the CPU reacts to a ball coming its way.
+@export var cpu_reaction_time := 0.22
+## Typical aiming mistake at the ball's starting speed. Faster balls cause bigger mistakes.
+@export var cpu_aim_error := 30.0

@@ -6,10 +6,8 @@ extends Node2D
 
 var current_match: SimMatch
 
-var _controllers: Array[PaddleController] = [
-	KeyboardController.new(SimMatch.Player.LEFT),
-	FollowController.new(SimMatch.Player.RIGHT),
-]
+## Indexed by SimMatch.Player. Swap an entry to change who plays that side.
+var _controllers: Array[PaddleController] = []
 
 @onready var _view: MatchView = $MatchView
 
@@ -19,9 +17,12 @@ func _ready() -> void:
 
 
 func start_match(match_seed: int) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = match_seed
-	current_match = SimMatch.new(tuning, rng)
+	current_match = SimMatch.new(tuning, _random(match_seed))
+	# The CPU has its own random source, so its choices never change the serves.
+	_controllers = [
+		KeyboardController.new(SimMatch.Player.LEFT),
+		CpuController.new(SimMatch.Player.RIGHT, _random(hash([match_seed, "cpu"]))),
+	]
 	_view.show_match(current_match)
 
 
@@ -32,3 +33,9 @@ func _physics_process(_delta: float) -> void:
 		_controllers[SimMatch.Player.LEFT].command(current_match),
 		_controllers[SimMatch.Player.RIGHT].command(current_match)
 	)
+
+
+func _random(seed_value: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	return rng

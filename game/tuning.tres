@@ -17,3 +17,6 @@ ball_start_speed = 520.0
 ball_max_speed = 1150.0
 ball_speedup = 1.06
 max_bounce_angle = 55.0
+cpu_speed = 320.0
+cpu_reaction_time = 0.22
+cpu_aim_error = 30.0

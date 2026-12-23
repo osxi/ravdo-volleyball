@@ -1,6 +1,6 @@
 class_name FollowController
 extends PaddleController
-## Placeholder opponent: keeps its paddle level with the ball.
+## A strong scripted player for tests: keeps its paddle level with the ball at full speed.
 
 
 func command(current: SimMatch) -> float:
