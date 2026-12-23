@@ -2,6 +2,30 @@
 
 [ext_resource type="Script" path="res://game/view/hud.gd" id="1"]
 
+[sub_resource type="FontVariation" id="Wide"]
+variation_embolden = 0.4
+spacing_glyph = 8
+
+[sub_resource type="LabelSettings" id="ScoreText"]
+font = SubResource("Wide")
+font_size = 72
+outline_size = 12
+outline_color = Color(0, 0.01, 0.05, 0.7)
+
+[sub_resource type="LabelSettings" id="HeadingText"]
+font = SubResource("Wide")
+font_size = 80
+outline_size = 14
+outline_color = Color(0, 0.01, 0.05, 0.75)
+shadow_size = 30
+shadow_color = Color(0.2, 0.7, 1, 0.25)
+shadow_offset = Vector2(0, 0)
+
+[sub_resource type="LabelSettings" id="DetailText"]
+font_size = 26
+outline_size = 10
+outline_color = Color(0, 0.01, 0.05, 0.75)
+
 [node name="Hud" type="CanvasLayer"]
 script = ExtResource("1")
 
@@ -17,14 +41,14 @@ theme_override_constants/separation = 120
 [node name="LeftScore" type="Label" parent="Score"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(80, 0)
-theme_override_font_sizes/font_size = 72
+label_settings = SubResource("ScoreText")
 text = "0"
 horizontal_alignment = 2
 
 [node name="RightScore" type="Label" parent="Score"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(80, 0)
-theme_override_font_sizes/font_size = 72
+label_settings = SubResource("ScoreText")
 text = "0"
 
 [node name="Message" type="VBoxContainer" parent="."]
@@ -39,10 +63,10 @@ theme_override_constants/separation = 24
 
 [node name="Heading" type="Label" parent="Message"]
 unique_name_in_owner = true
-theme_override_font_sizes/font_size = 84
+label_settings = SubResource("HeadingText")
 horizontal_alignment = 1
 
 [node name="Details" type="Label" parent="Message"]
 unique_name_in_owner = true
-theme_override_font_sizes/font_size = 26
+label_settings = SubResource("DetailText")
 horizontal_alignment = 1

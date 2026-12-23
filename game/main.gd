@@ -10,6 +10,8 @@ var current_match: SimMatch
 var controllers: Array[PaddleController] = []
 
 @onready var _view: MatchView = $MatchView
+@onready var _effects: Effects = $Effects
+@onready var _sounds: Sounds = $Sounds
 @onready var _hud: Hud = $Hud
 
 
@@ -49,11 +51,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		flow.confirm()
 	elif event.is_action_pressed(&"pause"):
 		flow.toggle_pause()
+	elif event.is_action_pressed(&"mute"):
+		_sounds.toggle_mute()
 	elif event.is_action_pressed(&"quit") and flow.can_quit():
 		get_tree().quit()
 
 
 func _handle(event: SimEvent) -> void:
+	_view.react(event)
+	_effects.react(event)
+	_sounds.react(event)
 	match event.kind:
 		SimEvent.Kind.POINT:
 			_hud.show_score(current_match.scores)

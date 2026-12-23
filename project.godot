@@ -38,6 +38,10 @@ quit={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"keycode":81)]
 }
+mute={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":77)]
+}
 
 [physics]
 

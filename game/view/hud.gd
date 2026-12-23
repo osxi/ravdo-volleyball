@@ -6,7 +6,7 @@ const TITLE_TEXT := "RAVDO VOLLEYBALL"
 const HELP_TEXT := """First to three points wins
 
 W / S or arrow keys   move
-P or Esc   pause
+P or Esc   pause      M   mute
 
 ENTER   start      Q   quit"""
 const WINNER_TEXT := {
@@ -20,6 +20,11 @@ const WINNER_TEXT := {
 @onready var _message: Control = %Message
 @onready var _heading: Label = %Heading
 @onready var _details: Label = %Details
+
+
+func _ready() -> void:
+	_left_score.modulate = Palette.PLAYERS[SimMatch.Player.LEFT]
+	_right_score.modulate = Palette.PLAYERS[SimMatch.Player.RIGHT]
 
 
 func show_score(scores: Array[int]) -> void:

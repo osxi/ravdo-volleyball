@@ -17,3 +17,4 @@ when to write one: `docs/process/records.md`.
 ## Change implementation records
 
 - [CIR-0001: Toolchain and green baseline](cir/0001-toolchain-and-green-baseline.md)
+- [CIR-0002: First playable slice with generated art and sound](cir/0002-first-playable-slice-with-generated-art-and-sound.md)

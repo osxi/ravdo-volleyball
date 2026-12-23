@@ -1,14 +1,16 @@
 ---
 id: RV-9
 title: '[AR-003] Glow, trail, hit effects and generated sound'
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-23 19:26'
-updated_date: '2026-12-23 19:45'
+updated_date: '2026-12-23 20:00'
 labels:
   - P1
   - size-M
   - lane-art
+  - playtest-debt
 milestone: m-3
 dependencies:
   - RV-3
@@ -42,11 +44,23 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The ball and lines stand out from the backdrop in every reviewed shot
-- [ ] #2 Hits and points trigger a short visible effect
-- [ ] #3 Effects only read simulation events, and simulation tests pass unchanged
-- [ ] #4 Line hits, wall hits, points and the match end have distinct sounds
-- [ ] #5 No audio files are added
-- [ ] #6 A key mutes and unmutes the sound
-- [ ] #7 `.ravdo/ravdo check --jobs 4` prints All checks passed.
+- [x] #1 The ball and lines stand out from the backdrop in every reviewed shot
+- [x] #2 Hits and points trigger a short visible effect
+- [x] #3 Effects only read simulation events, and simulation tests pass unchanged
+- [x] #4 Line hits, wall hits, points and the match end have distinct sounds
+- [x] #5 No audio files are added
+- [x] #6 A key mutes and unmutes the sound
+- [x] #7 `.ravdo/ravdo check --jobs 4` prints All checks passed.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: RED captured for sounds, mute and effects. Simulation files and tests are unchanged from main. Full scene at 1080p: mean 2.75 ms, 99th percentile 13.87 ms. The agent cannot hear the sounds; tests only check that they differ, play and do not clip.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Glowing lines, trail, bursts, styled text and generated sounds, all driven by simulation events.
+<!-- SECTION:FINAL_SUMMARY:END -->

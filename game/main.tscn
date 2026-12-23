@@ -5,6 +5,8 @@
 [ext_resource type="Script" path="res://game/view/match_view.gd" id="3"]
 [ext_resource type="PackedScene" path="res://game/view/hud.tscn" id="4"]
 [ext_resource type="PackedScene" path="res://game/view/backdrop/backdrop.tscn" id="5"]
+[ext_resource type="Script" path="res://game/view/effects.gd" id="6"]
+[ext_resource type="Script" path="res://game/view/sounds.gd" id="7"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1")
@@ -21,5 +23,11 @@ offset_bottom = 720.0
 mouse_filter = 2
 show_behind_parent = true
 color = Color(0, 0, 0.03, 0.4)
+
+[node name="Effects" type="Node2D" parent="."]
+script = ExtResource("6")
+
+[node name="Sounds" type="Node" parent="."]
+script = ExtResource("7")
 
 [node name="Hud" parent="." instance=ExtResource("4")]

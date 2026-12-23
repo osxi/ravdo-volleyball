@@ -49,6 +49,13 @@ func test_pausing_freezes_the_match() -> void:
 	assert_vector(_main.current_match.ball_position).is_not_equal(frozen)
 
 
+func test_m_mutes_and_unmutes() -> void:
+	_press(KEY_M)
+	assert_bool(AudioServer.is_bus_mute(0)).is_true()
+	_press(KEY_M)
+	assert_bool(AudioServer.is_bus_mute(0)).is_false()
+
+
 func _tick(count: int) -> void:
 	for i in count:
 		_main._physics_process(SimMatch.TICK)
