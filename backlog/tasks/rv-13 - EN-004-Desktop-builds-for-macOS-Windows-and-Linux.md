@@ -1,9 +1,11 @@
 ---
 id: RV-13
 title: '[EN-004] Desktop builds for macOS, Windows and Linux'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-23 19:26'
+updated_date: '2026-12-23 20:04'
 labels:
   - P2
   - size-M
@@ -43,9 +45,15 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 One command produces builds for macOS, Windows and Linux in an ignored folder
-- [ ] #2 Development tools and tests are not in the builds
-- [ ] #3 The required third-party license notices ship with the builds
+- [x] #1 One command produces builds for macOS, Windows and Linux in an ignored folder
+- [x] #2 Development tools and tests are not in the builds
+- [x] #3 The required third-party license notices ship with the builds
 - [ ] #4 The macOS build starts and plays a match, and untested systems are listed
-- [ ] #5 `.ravdo/ravdo check --jobs 4` prints All checks passed.
+- [x] #5 `.ravdo/ravdo check --jobs 4` prints All checks passed.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: sh tools/build.sh makes all three zips in about 15 seconds once the templates are downloaded. The exported macOS app starts and draws the title screen (recorded frames), and its signature verifies as ad hoc. A full match was played from the exported game pack, but run by the regular Godot binary: macOS did not deliver a synthetic Enter key to the app. Criterion 4 stays open until a person plays the macOS app, which RV-14 now includes. Windows and Linux builds have never been started.
+<!-- SECTION:NOTES:END -->

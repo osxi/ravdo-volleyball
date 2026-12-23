@@ -24,3 +24,10 @@ Playing the game needs only step 1: open the project in Godot and press Play.
 | `.ravdo/ravdo check` | Runs everything required before a commit |
 
 These call `tools/dev.sh`, which also holds the pinned versions.
+
+## Builds
+
+`sh tools/build.sh` writes one zip each for macOS, Windows and Linux to `build/dist/`, with the
+license notices inside. It needs Godot 4.7.2 exactly. The first run downloads Godot's export
+templates (1.3 GB) to `build/` and checks them by SHA-512. The builds are not signed by a
+registered developer, so macOS and Windows warn before the first start.
