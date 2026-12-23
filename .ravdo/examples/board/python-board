@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Worked example: a board backend on the Python SDK. Tasks live in one JSON file in the project.
+
+Copy it, rename it `ravdo-board-<name>` (or point `[board] backend` at its path) and replace the
+storage. `./python-board --conformance` runs the conformance suite against it.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))  # .ravdo/lib; adjust if you move this file
+
+from ravdo import taskshape  # noqa: E402
+from ravdo.board_sdk import Board, Failure, serve  # noqa: E402
+
+
+class FileBoard(Board):
+    name = "python-example"
+
+    @property
+    def store(self) -> Path:
+        return self.root / ".python-board.json"
+
+    def read(self) -> dict:
+        return json.loads(self.store.read_text()) if self.store.exists() else {"next": 1, "tasks": []}
+
+    def write(self, state: dict) -> None:
+        tmp = self.store.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, indent=1))
+        tmp.replace(self.store)
+
+    def list_tasks(self, drafts=False):
+        return [t for t in self.read()["tasks"] if drafts or not t["draft"]]
+
+    def get_task(self, task_id):
+        found = [t for t in self.read()["tasks"] if t["id"].upper() == task_id.upper()]
+        if not found:
+            raise Failure(f"no task {task_id}")
+        return found[0]
+
+    def create_task(self, payload):
+        title = payload.get("title", "")
+        roadmap = taskshape.roadmap_id(title)
+        if not roadmap:
+            raise Failure("title must start with a roadmap id like [EN-012]")
+        status = payload.get("status", "To Do")
+        if status not in taskshape.STATUSES:
+            raise Failure(f"unknown status {status!r}")
+        labels = payload.get("labels", [])
+        with self.lock():  # the id check and the write are one step
+            state = self.read()
+            owners = [t["id"] for t in state["tasks"] if taskshape.roadmap_id(t["title"]) == roadmap]
+            if owners:
+                raise Failure(f"roadmap id {roadmap} is already used by {', '.join(owners)}")
+            task = {
+                "id": f"{self.config['project']['prefix'].upper()}-{state['next']}", "title": title,
+                "status": status, "labels": labels, "milestone": payload.get("milestone"),
+                "dependencies": payload.get("dependencies", []), "priority": payload.get("priority"),
+                "lane": next((x[5:] for x in labels if x.startswith("lane-")), None),
+                "size": next((x[5:].upper() for x in labels if x.startswith("size-")), None),
+                "criteria": [{"text": c, "done": False} for c in payload.get("criteria", [])],
+                "body": payload.get("body", ""), "archived": False, "draft": False,
+            }
+            state["next"] += 1
+            state["tasks"].append(task)
+            self.write(state)
+        return task
+
+    def update_status(self, task_id, status):
+        if status not in taskshape.STATUSES:
+            raise Failure(f"unknown status {status!r}")
+        with self.lock():
+            state = self.read()
+            found = [t for t in state["tasks"] if t["id"].upper() == task_id.upper()]
+            if not found:
+                raise Failure(f"no task {task_id}")
+            found[0]["status"] = status
+            self.write(state)
+        return found[0]
+
+    def milestones(self):
+        return [{"id": "m-1", "title": "First milestone"}]
+
+
+serve(FileBoard)

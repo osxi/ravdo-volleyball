@@ -1,0 +1,10 @@
+# Format and authoring notes: .ravdo/docs/process/presets.md
+
+[preset]
+name = "go"
+description = "Go modules using go test, go vet and gofmt."
+
+[commands]
+format = "gofmt -w ."
+lint = "go vet ./..."
+test = "go test ./..."

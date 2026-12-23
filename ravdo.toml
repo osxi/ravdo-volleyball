@@ -1,0 +1,35 @@
+# ravdo project settings. Defaults and every key: .ravdo/lib/ravdo/config.py.
+# Preset: generic (defaults < preset < your answers).
+
+
+[ravdo]
+mode = "installed"
+protocol = 1
+
+[project]
+name = "ravdo-volleyball"
+prefix = "RV"
+kind = "app"
+stack = "generic"
+agents = ["claude", "codex"]
+spelling = "off"
+
+# The project's own commands; `.ravdo/ravdo check` runs lint and test (empty ones are skipped).
+[commands]
+format = ""
+lint = ""
+test = ""
+
+[board]
+backend = "backlog-md"
+
+[board.roadmap_categories]
+EN = "engineering"
+HU = "human check"
+
+[policy]
+base_branch = "main"
+push_after_integrate = false
+
+[licensing]
+mode = "open"

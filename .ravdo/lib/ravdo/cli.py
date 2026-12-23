@@ -1,0 +1,88 @@
+"""The `ravdo` command line. Commands resolve through the dispatch table (dispatch.py, ADR-0005)."""
+
+import sys
+import tomllib
+
+from . import config, dispatch, plugins
+
+USAGE = """usage: ravdo <command> [args]
+
+  init [dir] [--yes] [--allow-dirty] [--name N] [--prefix AB] [--stack S] [--kind K]
+       [--agents A,B] [--push yes|no] [--spelling off|en-US] [--license open|closed]
+       [--board-backend NAME]
+                          install ravdo into dir (default .) and commit it; asks on a TTY
+  init [dir] --self       set up the ravdo repo itself as a ravdo project
+  upgrade [--check] [--to vX] [--from path|url] [--force] [--sync-agents]
+                          move .ravdo/ to a newer release (refuses local edits);
+                          --sync-agents re-syncs agent files to [project] agents
+  doctor                  check tools, configuration, plugins and overrides
+  config --json           the resolved ravdo.toml as JSON (for plugins)
+  ready [--lane X] [--brief]   the ready list from the board (fails on board problems)
+  tasks [--brief] [--status S] [--lane X]   list board tasks (--brief: id, title, labels)
+  handoff <file>          digest of a worker handoff; warns without a final HANDOFF COMPLETE
+  resume [--json] [--write]   one-screen state digest (--write: reports/resume.md)
+  backlog <args>          the board backend's CLI (default backlog-md: Backlog.md via npx)
+  board conformance [name|path]   run the board backend conformance suite ([board] backend)
+  check conformance [name|path]   run the check runner conformance suite ([check] runner)
+  board <verb> [args]     call a board backend verb and print its JSON
+  records sync [--check] | check | new <adr|cdr|cir> <title>
+  records template spike  print the spike task template with the project prefix
+  records conformance [name|path]   run the records store conformance suite ([records] store)
+  check [--full] [--timeout S] [--jobs N]
+  setup                   run [commands].setup: install pinned tools and dev requirements
+  format | lint | test [--full] [--jobs N] | run | shot | smoke   run the [commands] entry
+  telemetry harvest|outcome|report|prices|suggest   worker telemetry (see `ravdo telemetry`)
+  telemetry share [--yes]   copy this project's records to the user store ([telemetry] share)
+  telemetry conformance [name|path]   run the telemetry store conformance suite
+  worker launch|watch|finish|conformance   launch a task worker / watch Herdr / test a launcher
+  worker approve <agent> [--once|--always|--deny]   answer or escalate a worker approval prompt
+  release plan|publish|conformance   plan a release / submit a human-authorized plan / test adapter
+  preset conformance [name|path]   run the preset suite (default: the preset init used)
+  worker monitor conformance [name|path]   run the worker monitor conformance suite
+  worker notifier conformance [name|path]  run the worker notifier conformance suite
+  scan                    privacy scan
+  spelling | hotspots     US wording lint or configured file line budgets
+  docs-budget             agent-facing document word budgets
+  version
+  <name> [args]           a plugin: ravdo-<name> in .ravdo-plugins/, .ravdo/plugins/ or PATH
+                          ([commands.override] replaces any command; see docs/process/plugins.md)
+"""
+
+
+def load_config(cmd: str) -> tuple[config.Config | None, int]:
+    """(config or None outside a project, 0) or (None, exit code) when ravdo.toml is broken."""
+    root = config.find_root()
+    if root is None:
+        return None, 0
+    try:
+        return config.load(root), 0
+    except (tomllib.TOMLDecodeError, OSError) as err:
+        builtin = dispatch.BUILTINS.get(cmd)
+        if builtin and not builtin.needs_project:
+            return None, 0
+        print(f"ravdo: {root / config.CONFIG_NAME}: {err}", file=sys.stderr)
+        return None, 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(USAGE)
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    cfg, rc = load_config(cmd)
+    if rc:
+        return rc
+    result = dispatch.dispatch(cmd, rest, cfg)
+    if result is None:
+        print(
+            f"ravdo: unknown command {cmd!r}: no built-in, no override and no ravdo-{cmd} in "
+            f"{plugins.where(cfg)}\n{USAGE}",
+            file=sys.stderr,
+        )
+        return 2
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

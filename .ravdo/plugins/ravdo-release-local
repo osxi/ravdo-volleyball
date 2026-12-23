@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Bundled plan-only release adapter, using the same profile as external publishers."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from ravdo.release import serve  # noqa: E402
+
+serve()

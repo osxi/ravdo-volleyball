@@ -1,0 +1,8 @@
+# `ravdo worker launch` copies this to <worktree>/.codex/rules/worker.local.rules.
+prefix_rule(pattern=["git", "add"], decision="allow")
+prefix_rule(pattern=["git", "commit"], decision="allow")
+prefix_rule(pattern=["git", ["push", "remote", "fetch", "pull", "clone", "config"]], decision="forbidden")
+prefix_rule(pattern=["gh"], decision="forbidden")
+prefix_rule(pattern=[".ravdo/ravdo"], decision="allow")
+prefix_rule(pattern=["git", ["rebase", "merge"]], decision="forbidden")  # .git is read-only in the sandbox
+prefix_rule(pattern=["git", "commit", "--amend"], decision="forbidden")

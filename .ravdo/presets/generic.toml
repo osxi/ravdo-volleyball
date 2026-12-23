@@ -1,0 +1,10 @@
+# The generic preset: no stack assumptions. Commands stay unset until the project fills them in.
+# Format and authoring notes: .ravdo/docs/process/presets.md
+
+[preset]
+name = "generic"
+description = "No stack assumptions: no commands, engineering and human-check categories."
+
+[board.roadmap_categories]
+EN = "engineering"
+HU = "human check"

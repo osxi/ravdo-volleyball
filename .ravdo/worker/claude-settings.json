@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.ravdo/ravdo:*)", "Bash(./.ravdo/ravdo:*)",
+      "Bash(git add:*)", "Bash(git commit:*)", "Bash(git status:*)", "Bash(git diff:*)",
+      "Bash(git log:*)", "Bash(git show:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)",
+      "Bash(tail:*)", "Bash(grep:*)", "Bash(find:*)", "Bash(wc:*)", "Bash(sed -n:*)",
+      "Read", "Edit", "Write", "Glob", "Grep"
+    ],
+    "deny": ["Bash(git push:*)", "Bash(git remote:*)", "Bash(git fetch:*)", "Bash(git pull:*)",
+             "Bash(git clone:*)", "Bash(git config:*)", "Bash(gh:*)"]
+  }
+}

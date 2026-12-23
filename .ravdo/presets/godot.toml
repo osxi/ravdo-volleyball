@@ -1,0 +1,37 @@
+# Format and authoring notes: .ravdo/docs/process/presets.md
+# Commands go through a small wrapper (.ravdo/presets/godot/godot-tool); see its header for the
+# GODOT, GODOT_TEST_DIR and SHOT_FRAMES settings. Needs Godot 4, the GdUnit4 addon and gdtoolkit.
+
+[preset]
+name = "godot"
+description = "Godot 4 games: GdUnit4 headless tests, gdtoolkit lint and format, movie-maker shots."
+project_rules = """\
+- Keep the simulation layer pure: rules and state live in plain scripts with no scene tree, \
+rendering or input access, so they run headless.
+- Keep it deterministic: one seeded random source passed in, a fixed tick, no wall-clock reads; \
+the same seed and inputs give the same result.
+- Keep content as data: items, levels and tuning live in resources or data files, not in code.
+- Presentation reads the simulation and never changes it except through its commands."""
+gate_wording = "A change to feel, look or sound cannot be judged from tests: take a shot with `.ravdo/ravdo shot`, and label the task `playtest-debt` until a human has played it."
+
+[commands]
+format = "sh .ravdo/presets/godot/godot-tool format"
+lint = "sh .ravdo/presets/godot/godot-tool lint"
+test = "sh .ravdo/presets/godot/godot-tool test"
+run = "sh .ravdo/presets/godot/godot-tool run"
+shot = "sh .ravdo/presets/godot/godot-tool shot"
+smoke = "sh .ravdo/presets/godot/godot-tool smoke"
+
+[gates]
+debt_label = "playtest-debt"
+
+[board.roadmap_categories]
+GP = "gameplay"
+UX = "interface and feedback"
+AR = "art"
+AU = "audio"
+CT = "content"
+AC = "accessibility"
+DS = "design"
+EN = "engineering"
+HU = "human check"

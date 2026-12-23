@@ -1,0 +1,63 @@
+#!/bin/sh
+# Wrapper behind the Godot preset's commands: sh .ravdo/presets/godot/godot-tool <command> [args]
+#   test    GdUnit4 headless run (GODOT_TEST_DIR, default res://test)
+#   lint    gdlint over the project's .gd files (addons/ and .godot/ left out)
+#   format  gdformat over the same files
+#   shot    run the project windowed and write frames under reports/shot/ (movie maker)
+#   smoke   load the project headless for a few frames
+#   run     run the project
+# Environment: GODOT picks the Godot binary (default: godot on PATH); SHOT_FRAMES sets how many
+# frames `shot` records (default 60). Extra arguments after the command go to Godot or the tool.
+# Godot itself is not installed or versioned here; put the right binary on PATH or set GODOT.
+set -eu
+
+godot_bin="${GODOT:-godot}"
+cmd="${1:-}"
+[ "$#" -gt 0 ] && shift
+
+gd_files() {
+	find . \( -path ./addons -o -path ./.godot -o -path ./.ravdo -o -path ./reports -o -path ./.git \) -prune \
+		-o -type f -name '*.gd' -print0
+}
+
+each_gd_file() {
+	tool="$1"
+	shift
+	files="$(gd_files | tr '\0' '\n')"
+	if [ -z "$files" ]; then
+		echo "godot-tool: no .gd files to $tool" >&2
+		return 0
+	fi
+	printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 "$tool" "$@"
+}
+
+case "$cmd" in
+test)
+	if [ ! -d .godot ]; then
+		"$godot_bin" --headless --path . --import >/dev/null 2>&1 || true
+	fi
+	exec "$godot_bin" --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+		--ignoreHeadlessMode -a "${GODOT_TEST_DIR:-res://test}" "$@"
+	;;
+lint)
+	each_gd_file gdlint "$@"
+	;;
+format)
+	each_gd_file gdformat "$@"
+	;;
+shot)
+	mkdir -p reports/shot
+	exec "$godot_bin" --path . --write-movie reports/shot/shot.png --fixed-fps 30 \
+		--quit-after "${SHOT_FRAMES:-60}" "$@"
+	;;
+smoke)
+	exec "$godot_bin" --headless --path . --quit-after 5 "$@"
+	;;
+run)
+	exec "$godot_bin" --path . "$@"
+	;;
+*)
+	echo "usage: godot-tool test|lint|format|shot|smoke|run [args]" >&2
+	exit 2
+	;;
+esac

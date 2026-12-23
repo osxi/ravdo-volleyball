@@ -1,0 +1,8 @@
+reports/
+/telemetry/
+.worktrees/
+*.local.*
+.env
+.env.*
+backlog/.roadmap-create.lock
+/.ravdo/**/__pycache__/

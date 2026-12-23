@@ -1,0 +1,61 @@
+## Working agreements (managed by ravdo {{version}})
+
+This block is owned by ravdo and replaced on `.ravdo/ravdo upgrade`. Put project rules outside it.
+Everything runs through `.ravdo/ravdo` (project settings: `ravdo.toml`).
+
+### Before you start
+- `.ravdo/ravdo doctor`. Pick work from the board: `.ravdo/ravdo ready`, then read the task
+  (`.ravdo/ravdo backlog task {{prefix}}-N --plain`). **The task is the contract**: objective, scope,
+  acceptance criteria, plan. Stay inside it; create follow-up tasks for anything else.
+- Read the decision records the task references (`docs/records/README.md`). Never silently
+  contradict an accepted ADR/CDR: propose a superseding one instead.
+- `lane-human` tasks are reserved for the human. Never claim them.
+
+### While you work
+- **TDD**: write the failing test first and run it (RED), make it pass (GREEN), refactor. If you
+  could not capture RED, say so in your handoff.
+- Small, focused changes; keep hotspot files within their budgets in `ravdo.toml [hotspots]`.
+- **See your work**: for anything a user sees, run `.ravdo/ravdo shot` (when the project defines
+  it) or the app itself. Say what you could not verify (feel, look, anything not seen running).
+- Report real results. Never claim a check passed that you did not run.
+
+### Finishing
+- `.ravdo/ravdo format`, then `.ravdo/ravdo check --jobs 4` (must exit zero; `All checks passed.`
+  means no jobs were skipped; otherwise the result line names jobs not configured);
+  workers share one machine, so `--jobs N` caps how many check jobs run at once (default: all at
+  once). `test --jobs N` hands the cap to the test command as the env var `RAVDO_JOBS`. The
+  coordinator runs `.ravdo/ravdo check --full` before every merge to main.
+- Read the result line before committing: never chain `check ... | tail && git commit`.
+- Small commits with meaningful messages. Workers never push, add remotes or publish; the
+  coordinator pushes according to `ravdo.toml [policy]`.
+- Write a CIR for a meaningful completed slice: `.ravdo/ravdo records new cir "Title"` (workers put
+  the CIR *draft* in the handoff file instead; the coordinator commits it).
+- Say whether a user can reach your work from a fresh start in normal use; if not, why, and the
+  follow-up that makes it reachable.
+- Update the task: check off acceptance criteria and add notes; the coordinator marks it Done.
+  A delegated worker leaves notes in the handoff instead; the coordinator owns the task file.
+
+### Privacy and licensing
+- Synthetic data only. No secrets, emails, personal names or home paths in the repo; never commit
+  saves, screenshots, diagnostics or session logs (`reports/` and `telemetry/` are ignored).
+  `.ravdo/ravdo scan` runs inside `check`.
+- Third-party code, assets and dependencies land only when their license is on the allowlist in
+  `ravdo.toml [licensing]` (no copyleft or non-commercial unless the project says so) and they are
+  credited. Never copy code from other projects or answers. Unsure: stop and flag `needs-decision`.
+
+### Board (Backlog.md)
+- Use `.ravdo/ravdo backlog ...` (pinned version). Claim: `task edit {{prefix}}-N -s "In Progress"
+  -a @name`. Keep a roadmap id in every title (`[EN-012] ...`; categories in `ravdo.toml [board]`).
+  Labels: `P0`..`P3`, `size-S/M/L`, `lane-*`, `needs-decision` (waits on the human), `{{debt_label}}`
+  (Done, but a human still has to judge something). Follow-ups get acceptance criteria and a
+  milestone (`-m m-N`); `ready` fails on a task without them. Don't hand-edit ids.
+
+### Process docs
+Worker reading: this file and explicitly linked project rules, the assigned task, only its
+referenced decision records, and `.ravdo/templates/handoff.md` for the handoff. A provider's
+entry file applies to that provider. Read source and tests as needed for the task.
+Worker references in `.ravdo/docs/process/`: records, checks, plugins, licensing (on demand).
+Coordinator-only playbooks: worker-contract, delegation, gates, kickoff. Each doc marks its tier.
+Project charter, lessons and vision live in `docs/`; they are not worker prerequisites.
+`ravdo.toml [docs_budget]` caps entry docs, handoffs, CIRs and task descriptions in words;
+`.ravdo/ravdo docs-budget` also runs in `check`.

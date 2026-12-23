@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""The bundled cli-bridge board backend over the JSON protocol (RV-46; docs/process/plugins.md)."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from ravdo.cli_bridge import protocol_main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(protocol_main(sys.argv[1:]))

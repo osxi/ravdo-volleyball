@@ -1,0 +1,10 @@
+# Format and authoring notes: .ravdo/docs/process/presets.md
+
+[preset]
+name = "rust"
+description = "Rust projects using Cargo, Clippy and rustfmt."
+
+[commands]
+format = "cargo fmt --all"
+lint = "cargo clippy --all-targets -- -D warnings"
+test = "cargo test"

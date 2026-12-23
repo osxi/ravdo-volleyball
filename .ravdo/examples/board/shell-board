@@ -1,0 +1,89 @@
+#!/bin/sh
+# Worked example: a board backend in shell and jq. Run it as `shell-board <verb> [args]`, JSON
+# payload on stdin, one JSON object on stdout, exit 1 with {"error": "..."} on failure.
+# Wire it up with [board] backend = "cli-bridge" and one [board.cli] line per verb, for example
+#   list = "tools/shell-board list"
+# Tasks live in one JSON array in $RAVDO_ROOT/.shell-board.json (the normalized task shape).
+set -eu
+
+store="$RAVDO_ROOT/.shell-board.json"
+lock="$RAVDO_ROOT/.shell-board.lock"
+
+fail() {
+  jq -n --arg e "$1" '{error: $e}'
+  exit 1
+}
+
+tasks() { if [ -f "$store" ]; then cat "$store"; else echo '[]'; fi; }
+
+locked() {
+  tries=0
+  until mkdir "$lock" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 3000 ] || fail "board lock is busy"
+    sleep 0.01
+  done
+  trap 'rmdir "$lock"' EXIT
+}
+
+verb="${1:-}"
+[ $# -eq 0 ] || shift
+
+case "$verb" in
+  list)
+    tasks | jq -c '{tasks: .}' ;;
+  get)
+    [ $# -eq 1 ] || fail "usage: get <id>"
+    tasks | jq -ce --arg id "$1" '[.[] | select(.id == ($id | ascii_upcase))] | if length == 0 then empty else {task: .[0]} end' ||
+      fail "no task $1" ;;
+  milestones)
+    echo '{"milestones": [{"id": "m-1", "title": "First milestone"}]}' ;;
+  validate)
+    echo '{"problems": []}' ;;
+  snapshot)
+    tasks | jq -c '{tasks: ., milestones: [{id: "m-1", title: "First milestone"}], problems: []}' ;;
+  records-sync)
+    cat > /dev/null
+    case " $* " in *" --check "*) echo '{"problems": []}' ;; *) echo '{"changes": 0}' ;; esac ;;
+  init)
+    cat > /dev/null
+    echo '{"created": []}' ;;
+  create)
+    payload=$(cat)
+    prefix=$(jq -r '.project.prefix | ascii_upcase' "$RAVDO_CONFIG")
+    locked
+    [ -f "$store" ] || echo '[]' > "$store"
+    new=$(printf '%s' "$payload" | jq -ce --arg prefix "$prefix" --slurpfile all "$store" '
+      ($all[0]) as $tasks
+      | (.title // "") as $title
+      | ($title | capture("^\\[(?<rid>[A-Z]+-[0-9]+)\\]").rid // null) as $rid
+      | if $rid == null then {error: "title must start with a roadmap id like [EN-012]"}
+        elif ([$tasks[] | select(.title | startswith("[" + $rid + "]"))] | length) > 0
+          then {error: ("roadmap id " + $rid + " is already used by " + ([$tasks[] | select(.title | startswith("[" + $rid + "]")) | .id] | join(", ")))}
+        elif ((.status // "To Do") | IN("To Do", "In Progress", "Done") | not) then {error: "unknown status"}
+        else
+          (.labels // []) as $labels
+          | {task: {
+              id: ($prefix + "-" + (([$tasks[] | .id | split("-")[-1] | tonumber] | max // 0) + 1 | tostring)),
+              title: $title, status: (.status // "To Do"), labels: $labels,
+              lane: ([$labels[] | select(startswith("lane-")) | .[5:]] | first // null),
+              size: ([$labels[] | select(startswith("size-")) | .[5:] | ascii_upcase] | first // null),
+              milestone: (.milestone // null), dependencies: (.dependencies // []), priority: (.priority // null),
+              criteria: [(.criteria // [])[] | {text: ., done: false}], body: (.body // ""),
+              archived: false, draft: false}}
+        end')
+    printf '%s' "$new" | jq -e 'has("task")' > /dev/null || { printf '%s\n' "$new"; exit 1; }
+    tasks | jq --argjson new "$new" '. + [$new.task]' > "$store.tmp"
+    mv "$store.tmp" "$store"
+    printf '%s\n' "$new" ;;
+  update-status)
+    [ $# -eq 2 ] || fail "usage: update-status <id> <status>"
+    case "$2" in "To Do" | "In Progress" | "Done") ;; *) fail "unknown status '$2'" ;; esac
+    locked
+    tasks | jq -e --arg id "$1" '[.[] | select(.id == ($id | ascii_upcase))] | length > 0' > /dev/null || fail "no task $1"
+    tasks | jq --arg id "$1" --arg s "$2" 'map(if .id == ($id | ascii_upcase) then .status = $s else . end)' > "$store.tmp"
+    mv "$store.tmp" "$store"
+    tasks | jq -c --arg id "$1" '{task: (.[] | select(.id == ($id | ascii_upcase)))}' ;;
+  *)
+    fail "unknown verb '$verb'" ;;
+esac

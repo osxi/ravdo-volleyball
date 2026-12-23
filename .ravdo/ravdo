@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""ravdo entry point: runs the package next to this file (symlinks resolved).
+
+Keep this file 3.6-compatible syntax: it must run on an old system python3 to explain itself.
+"""
+
+import sys
+from pathlib import Path
+
+if sys.version_info < (3, 11):  # noqa: UP036 (this file must run on old interpreters)
+    sys.exit(
+        "ravdo needs Python 3.11+ (found {}.{}.{}); with asdf or mise run: asdf install".format(
+            *sys.version_info[:3]
+        )
+    )
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+
+from ravdo.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())
