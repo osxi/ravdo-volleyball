@@ -249,11 +249,13 @@ def passthrough(cfg: config.Config, extra: list[str], stdin=None) -> int:
         and statuses[-1].lower() == "done"
     ):
         for task_id in task_fields.values(extra[2:], ""):
-            task_fields.warn_done(_get(cfg.root, task_id))
+            task = _get(cfg.root, task_id)
+            task_fields.warn_done(task)
+            _remind_telemetry(cfg, task["id"])
     return result
 
 
-def _cli_run(cfg: config.Config, args: list[str]) -> None:
+def _cli_run(cfg: config.Config, args: list[str]) -> str:
     command = cli(cfg)
     if command is None:
         raise Failure("npx (Node.js) is required for the backlog CLI")
@@ -264,6 +266,7 @@ def _cli_run(cfg: config.Config, args: list[str]) -> None:
         raise Failure(
             f"backlog {' '.join(args[:2])} failed: {(done.stderr or done.stdout).strip()}"
         )
+    return done.stdout.strip()
 
 
 def task_path(root: Path, task_id: str) -> str | None:
@@ -320,7 +323,15 @@ def update_status(cfg: config.Config, task_id: str, status: str) -> dict:
     updated = _get(cfg.root, task_id)
     if status == "Done":
         task_fields.warn_done(updated)
+        _remind_telemetry(cfg, updated["id"])
     return updated
+
+
+def _remind_telemetry(cfg: config.Config, task_id: str) -> None:
+    # Imported here: telemetry imports board_backend, which imports this module.
+    from .telemetry import prompt
+
+    prompt.remind(cfg, task_id)
 
 
 # --- records and scaffold ---
@@ -414,8 +425,9 @@ def handle(
             return 0, {
                 "protocol": 1,
                 "name": NAME,
-                "verbs": [*VERBS, "init", "snapshot"],
+                "verbs": [*VERBS, "init", "snapshot", "types"],
                 "passthrough": True,
+                "paths": ["backlog"],
             }
         if verb == "list":
             return 0, {"tasks": list(load(root, include_drafts="--drafts" in args).values())}
@@ -436,6 +448,9 @@ def handle(
             return 0, {"problems": validate(root), "warnings": field_warnings(root)}
         if verb == "milestones":
             return 0, {"milestones": milestones(root)}
+        if verb == "types":
+            listed = _cli_run(cfg, ["config", "get", "types"])
+            return 0, {"types": [t.strip() for t in listed.split(",") if t.strip()]}
         if verb == "records-sync":
             return 0, records_sync(root, payload.get("records", []), "--check" in args)
         if verb == "init":
@@ -464,8 +479,10 @@ def protocol_main(argv: list[str]) -> int:
         return passthrough(cfg, args)
     try:
         payload = json.loads(sys.stdin.read() or "{}") if verb in PAYLOAD_VERBS else None
-    except json.JSONDecodeError as error:
-        print(json.dumps({"error": f"stdin is not JSON: {error}"}))
+        if payload is not None and not isinstance(payload, dict):
+            raise ValueError("stdin must be one JSON object")
+    except ValueError as error:
+        print(json.dumps({"error": f"stdin is not valid JSON: {error}", "code": "invalid-input"}))
         return 1
     rc, out = handle(cfg, verb, args, payload)
     print(json.dumps(out))

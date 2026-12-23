@@ -5,7 +5,6 @@ import datetime
 import json
 import os
 import subprocess
-import tomllib
 from pathlib import Path
 
 CONFIG_NAME = "ravdo.toml"
@@ -19,6 +18,8 @@ DEFAULTS: dict = {
         "stack": "generic",
         "agents": ["claude", "codex"],  # which agents the project is set up for
         "spelling": "off",  # "en-US" turns the British-spelling lint on
+        # Optional "changelog": the file .gitattributes merges with union (gitattributes.py)
+        # and whose headings `check` guards (changelog_check.py).
     },
     "commands": {
         "format": "",
@@ -26,6 +27,7 @@ DEFAULTS: dict = {
         "test": "",
         "test_full": "",
         "run": "",
+        "format_check": "",  # fails on unformatted files; `check` runs it before `test`
         "shot": "",
         "smoke": "",
         "override": {},  # <cmd> = "<path to an executable>" replaces that command (ADR-0005)
@@ -37,18 +39,27 @@ DEFAULTS: dict = {
         "timeout": 900,
         "extra": {},
         "runner": "shell",  # bundled, in process; or ravdo-check-<name> / a path (ADR-0007)
+        # [check.time_budget] fast (seconds), hard, exceptions; empty means off (time_budgets.py).
+        "time_budget": {},
+        # [check.suite_limit] fast, full (seconds for the `test` job); empty means off.
+        "suite_limit": {},
+        # Optional "changelog_guard": false drops the `changelog` step (check.py).
     },
     "board": {
         # Bundled; another name runs ravdo-board-<name>, or give a path (ADR-0006).
         "backend": "backlog-md",
-        "backlog_version": "1.53.0",  # read by the backlog-md backend only
+        "backlog_version": "2.0.5",  # read by the backlog-md backend only
         "lanes": [],
         "roadmap_categories": {"EN": "engineering", "HU": "human check"},
     },
     "gates": {"debt_label": "review-debt", "threshold": 3},
     "hotspots": {"files": {}},
     "docs_budget": {"entry": 1200, "handoff": 1500, "cir": 1200, "task_description": 1500},
-    "spelling": {"scan_dirs": ["."]},  # git files under these paths; records and backlog are exempt
+    "spelling": {
+        "scan_dirs": ["."],  # git files under these paths; records and backlog are exempt
+        "words": {},  # British word = American word, added to the bundled list (spelling.py)
+        "exclude": [],  # path globs the lint skips
+    },
     "privacy": {"skip_prefixes": [], "allow_emails": []},
     "models": {
         "allowed": ["opus", "sonnet", "haiku"],
@@ -68,7 +79,7 @@ DEFAULTS: dict = {
     },
     "licensing": {
         "mode": "open",  # open | closed: how the project itself ships (docs/process/licensing.md)
-        "allowlist": ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"],
+        "allowlist": ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"],
         "check": False,  # true adds the licensing step to `ravdo check`
         "registry": "licenses/registry.toml",
         "credits": "CREDITS.md",
@@ -78,7 +89,8 @@ DEFAULTS: dict = {
         "share": "ask",
         "base_branch": "main",
         "subsystems": {},  # name -> list of repo path prefixes
-        # Optional: branch_regex (named group n), merge_subject / done_subject ({id} placeholder).
+        # Optional: branch_regex (named group n), merge_subject / done_subject ({id} placeholder),
+        # fix_subject (a post-merge fix commit that also names the task).
     },
 }
 
@@ -178,5 +190,7 @@ def load(root: Path) -> Config:
     path = root / CONFIG_NAME
     if not path.is_file():
         raise FileNotFoundError(f"{path} not found (is ravdo installed here?)")
+    import tomllib  # here: bundled plugins get their config as JSON and start faster without it
+
     with path.open("rb") as fh:
         return Config(root, merge(DEFAULTS, tomllib.load(fh)))

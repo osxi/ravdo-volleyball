@@ -1,8 +1,13 @@
 """`ravdo doctor`: tools, configuration, plugins and overrides."""
 
+import argparse
 import importlib.util
+import os
+import re
 import shutil
+import subprocess
 import sys
+from pathlib import Path
 
 from . import (
     adapter,
@@ -20,8 +25,15 @@ from . import (
 )
 from .telemetry import store as telemetry_store
 
+NPX_TIMEOUT = 20  # seconds for `npx --version`
 
-def main(cfg: config.Config, builtins: frozenset[str] = frozenset()) -> int:
+
+def main(
+    cfg: config.Config, builtins: frozenset[str] = frozenset(), args: list[str] | None = None
+) -> int:
+    parser = argparse.ArgumentParser(prog="ravdo doctor")
+    parser.add_argument("--offline", action="store_true", help="skip the newer-release check")
+    offline = parser.parse_args(args or []).offline
     bad = 0
 
     def line(ok: bool, text: str, required: bool = True) -> None:
@@ -35,8 +47,14 @@ def main(cfg: config.Config, builtins: frozenset[str] = frozenset()) -> int:
     line(bool(cfg.get("project", "name")), f"project name {cfg.get('project', 'name')!r}")
     for name, cmd in cfg.get("commands", default={}).items():
         if cmd and isinstance(cmd, str):
-            exe = cmd.split()[0]
-            line(shutil.which(exe) is not None, f"commands.{name}: {exe}", required=False)
+            exe = doctor_checks.command_tool(cmd)
+            if exe:
+                line(shutil.which(exe) is not None, f"commands.{name}: {exe}", required=False)
+    for name, cmd in cfg.get("check", "extra", default={}).items():
+        if cmd and isinstance(cmd, str):
+            exe = doctor_checks.command_tool(cmd)
+            if exe:
+                line(shutil.which(exe) is not None, f"check.extra.{name}: {exe}", required=False)
     board_lines(cfg, line)
     runner_lines(cfg, line)
     records_lines(cfg, line)
@@ -45,25 +63,27 @@ def main(cfg: config.Config, builtins: frozenset[str] = frozenset()) -> int:
     release_lines(cfg, line)
     monitor_lines(cfg, line)
     notifier_lines(cfg, line)
+    doctor_checks.sandbox_lines(cfg, line)
+    doctor_checks.godot_lines(cfg, line)
+    doctor_checks.rails_lines(cfg, line)
     backend_lines(cfg)
     plugin_lines(cfg, line, builtins)
-    integrity_report(cfg, line)
+    integrity_report(cfg, line, offline=offline)
     if cfg.is_self:
         print("ok      self-hosted (managed files are the working tree)")
-        status = "available" if ruff_available() else "not installed"
-        print(f"info    ruff {status} (dev-only; requirements-dev.txt)")
     setup_hint(cfg)
     print("doctor: clean" if not bad else f"doctor: {bad} problem(s)")
     return 1 if bad else 0
 
 
-def integrity_report(cfg: config.Config, line) -> None:
+def integrity_report(cfg: config.Config, line, *, offline: bool = False) -> None:
     """INS-004 findings: managed files, ravdo.toml keys, board capabilities, tools, new tag."""
     doctor_checks.integrity_lines(cfg, line)
     doctor_checks.config_key_lines(cfg, line)
     doctor_checks.capabilities_lines(cfg, line)
     doctor_checks.tool_lines(cfg)
-    doctor_checks.release_lines(cfg)
+    if not offline:
+        doctor_checks.release_lines(cfg)
 
 
 def ruff_available() -> bool:
@@ -71,10 +91,12 @@ def ruff_available() -> bool:
 
 
 def setup_hint(cfg: config.Config) -> None:
-    """Point at `ravdo setup` when it is configured and a command needs ruff that is missing."""
+    """Point at `ravdo setup` when it is configured and a command runs a missing ruff module."""
     commands = cfg.get("commands", default={})
-    uses_ruff = any("ruff" in v for v in commands.values() if isinstance(v, str))
-    if commands.get("setup") and uses_ruff and not ruff_available():
+    runs_module = any(
+        re.search(r"(?<!\S)-m\s*ruff(?![\w-])", v) for v in commands.values() if isinstance(v, str)
+    )
+    if commands.get("setup") and runs_module and not ruff_available():
         print("fix: .ravdo/ravdo setup")
 
 
@@ -154,12 +176,13 @@ def telemetry_lines(cfg, line):
 
 
 def launcher_text(cfg):
-    value = cfg.get("worker", "launcher", default=launcher.DEFAULT)
+    value, why = launcher.choice(cfg)
     try:
         selected = launcher.resolve(cfg)
-        return f"{value} (bundled)" if selected.in_process else f"{value} ({selected.path})"
+        shown = f"{value} (bundled)" if selected.in_process else f"{value} ({selected.path})"
     except adapter.AdapterError:
-        return f"{value} (not found)"
+        shown = f"{value} (not found)"
+    return f"{shown}, picked: {why}" if why else shown
 
 
 def launcher_lines(cfg, line):
@@ -170,10 +193,16 @@ def launcher_lines(cfg, line):
         )
     except adapter.AdapterError as err:
         line(False, str(err))
+        return
+    if selected.in_process and selected.name == launcher.HERDR and not launcher.herdr_installed():
+        text = (
+            'herdr, which [worker] launcher names; remove the key or set "headless" to do without'
+        )
+        line(False, text, required=False)
 
 
 def monitor_text(cfg):
-    value = cfg.get("worker", "monitor", default=monitor.DEFAULT)
+    value = monitor.choice(cfg)
     try:
         selected = monitor.resolve(cfg)
         return f"{value} (bundled)" if selected.in_process else f"{value} ({selected.path})"
@@ -239,11 +268,39 @@ def board_lines(cfg: config.Config, line) -> None:
         f"board backend {backend.name} ({where})",
     )
     if backend.name == board_backend.DEFAULT:
-        line(
-            shutil.which("npx") is not None,
-            "npx (Node.js; only for `ravdo backlog`)",
-            required=False,
+        npx = shutil.which("npx")
+        problem = npx_problem(npx, cfg.root) if npx else ""
+        if problem:
+            line(
+                False,
+                f"npx is on PATH but does not run: {problem} (set a Node.js version; if init "
+                "skipped the kickoff task, create it with the command in its warning)",
+                required=False,
+            )
+        else:
+            line(npx is not None, "npx (Node.js; only for `ravdo backlog`)", required=False)
+
+
+def npx_problem(npx: str, root: Path) -> str:
+    """Why npx does not run in the project, or "" when it does. An asdf or mise shim is on PATH
+    even when no Node.js version is set."""
+    try:
+        done = subprocess.run(
+            [npx, "--version"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            timeout=NPX_TIMEOUT,
+            env={**os.environ, "NODE_DISABLE_COMPILE_CACHE": "1"},  # else npx leaves a temp folder
         )
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return str(err)
+    if done.returncode == 0:
+        return ""
+    lines = (done.stderr.strip() or done.stdout.strip()).splitlines()
+    return lines[0] if lines else f"exit {done.returncode}"
 
 
 def runner_text(cfg: config.Config) -> str:

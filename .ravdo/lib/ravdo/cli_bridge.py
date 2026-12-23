@@ -136,6 +136,13 @@ def protocol_main(argv: list[str]) -> int:
     env = dict(os.environ)
     if verb == "cli":
         return passthrough(args, table(env), env)
-    rc, out = handle(verb, args, sys.stdin.read() if verb in PAYLOAD_VERBS else "", env)
+    stdin = sys.stdin.read() if verb in PAYLOAD_VERBS else ""
+    try:
+        if stdin and not isinstance(json.loads(stdin), dict):
+            raise ValueError("stdin must be one JSON object")
+    except ValueError as err:
+        print(json.dumps({"error": f"stdin is not valid JSON: {err}", "code": "invalid-input"}))
+        return 1
+    rc, out = handle(verb, args, stdin, env)
     print(json.dumps(out))
     return rc

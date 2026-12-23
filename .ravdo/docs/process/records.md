@@ -23,20 +23,29 @@ in the index and `ready`; acceptance is recorded in both the record and its task
   Rare. Context, decision, alternatives, consequences.
 - **CDR** (Change Decision Record): a design, product, tooling or policy choice someone could
   accidentally undo. Occasional.
-- **CIR** (Change Implementation Record): one per meaningful *completed* slice: scope, changes,
-  verification with real results, what was NOT verified, deviations, follow-ups (as task ids).
+- **CIR** (Change Implementation Record): only for *completed* work that holds what a reader cannot
+  find elsewhere: it departed from its task or a decision in a way that matters, taught something
+  surprising or ruled out an approach, accepted a risk or an important unverified result, or was a
+  migration, release or incident. Otherwise the task's Final Summary says in two or three lines
+  what shipped, the merge commit, how it was checked and what was not verified. Decisions still get
+  a CDR or ADR.
 
 Investigation findings live in research notes under `docs/research/` (see
 [kickoff.md](kickoff.md)). A record cites its research note by path instead of repeating the
 findings, so the evidence is written once.
 
-Create with `.ravdo/ravdo records new <adr|cdr|cir> "Title"`; `records check` runs inside `check`
+Create with `.ravdo/ravdo records new <adr|cdr|cir> "Title"`; for a CIR add
+`--from-handoff <file>` to seed the body from the handoff's `## CIR draft` section, wrapped in
+the numbered title heading and trailing worker/coordinator notes headings. A leading `# ` title
+heading in the draft is dropped before seeding; the store supplies the numbered title.
+`records check` runs inside `check`
 and `records sync` rebuilds the index and the Backlog links. After editing a record's status,
 use `.ravdo/ravdo records sync --check` to rebuild and validate in one command; commit the
 record and generated changes together. Accepted records are authoritative:
 supersede (new record + `superseded by ADR-NNNN` in the old one), never rewrite. Never fabricate
-verification. Workers draft CIRs in their handoff; the coordinator numbers and commits them with
-`## Integration notes (coordinator)`.
+verification. Workers say in their handoff whether a CIR is needed and draft it; the coordinator
+numbers and commits it with `## Integration notes (coordinator)`. `--from-handoff` refuses a draft
+that says `Not needed`.
 
 ## Selecting a store
 
@@ -60,10 +69,10 @@ stdout, root working directory, `RAVDO_ROOT`, `RAVDO_PROTOCOL` and temporary res
 
 | Verb and arguments | Input object | Result object |
 | --- | --- | --- |
-| `capabilities` | `{}` | `protocol: 1`, `name: string`, `verbs: string[]` containing all six verbs; optional `index: relative path` |
+| `capabilities` | `{}` | `protocol: 1`, `name: string`, `verbs: string[]` containing all six verbs; optional `index: relative path`; optional `paths: relative path[]` (the records' files, committed by `worker finish`, `close` and `commit`; default `["docs/records"]`; conformance fails an absolute, `..` or backslash path) |
 | `list [adr\|cdr\|cir]` | `{}` | `records: metadata[]`, optionally filtered by kind |
 | `get <id>` | `{}` | `record: metadata` plus `body: string`; missing id fails with `not-found` |
-| `create` | `kind`, nonempty single-line `title`; optional `body`, `date`, `prefix`, `status` strings | `record: metadata` plus `body: string` |
+| `create` | `kind`, nonempty single-line `title`; optional `body`, `date`, `prefix`, `status`, `cir_draft` strings | `record: metadata` plus `body: string` |
 | `validate` | `{}` | `problems: string[]`, including stale store index and invalid content |
 | `sync` | `{}` | `changes: nonnegative integer`; optional `index: relative path`, `created: relative path[]` |
 
@@ -72,7 +81,11 @@ Metadata has `kind` (`adr`, `cdr`, `cir`), positive integer `number`, `id`
 `status`. ADR/CDR statuses are `proposed`, `accepted`, `superseded`, `deprecated`,
 `rejected`; CIR status is the empty string. New decisions default to proposed, CIRs to
 empty status, dates to today, and bodies to the store's scaffold when omitted. Supplied
-bodies round-trip exactly. Numbers start at one independently per kind; creates allocate
+bodies round-trip exactly. `cir_draft` is an alternative to `body`, valid only for CIRs:
+the store trims surrounding whitespace and wraps the draft in `# CIR-NNNN: Title`, a blank
+line, and trailing `## Implementation notes (worker)` and `## Integration notes (coordinator)`
+headings separated by blank lines. Stores must support this create field for `--from-handoff`.
+Numbers start at one independently per kind; creates allocate
 the next number atomically under concurrent writers. Reads never mutate; invalid creates
 and unknown verbs fail without mutation. Non-idempotent writes are never retried by the host.
 
@@ -80,11 +93,17 @@ and unknown verbs fail without mutation. Non-idempotent writes are never retried
 need only return metadata and body: the host builds disposable board copies in
 `reports/records/`, then uses the board's existing `records-sync` contract. These copies are
 generated views, not canonical records. `sync` converges the store index and board views;
-`check` reports staleness without repairing it. The board schema is unchanged. Proposed
+`check` reports staleness without repairing it; a missing view is not stale, so a fresh clone passes `check` before `sync`. The board schema is unchanged. Proposed
 decisions appear in `ready` by metadata, even when no local canonical file exists.
 
 The bundled implementation keeps existing filenames, frontmatter, index text and tracker
 symlinks. It publishes complete new records atomically under a project `.records.lock`
-directory, with a 30-second bounded wait; an interrupted lock needs manual inspection.
+directory (ignored by the managed `.gitignore` block), with a 30-second bounded wait; an
+interrupted lock needs manual inspection.
 The optional capabilities index lets install preserve an existing index without assuming
 the store's layout. No new dependencies are required.
+
+## Known limitations
+
+- The spelling check skips `docs/records` and `backlog` by name. Records a store keeps elsewhere are
+  checked like any other file.

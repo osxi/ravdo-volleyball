@@ -1,6 +1,7 @@
 # Format and authoring notes: .ravdo/docs/process/presets.md
 # Commands go through a small wrapper (.ravdo/presets/godot/godot-tool); see its header for the
-# GODOT, GODOT_TEST_DIR and SHOT_FRAMES settings. Needs Godot 4, the GdUnit4 addon and gdtoolkit.
+# GODOT, GODOT_TEST_DIR, GDTOOLKIT_SPEC and SHOT_FRAMES settings. You install Godot 4; the GdUnit4
+# addon is committed with the project; gdtoolkit comes from PATH or runs through uvx.
 
 [preset]
 name = "godot"
@@ -16,11 +17,16 @@ gate_wording = "A change to feel, look or sound cannot be judged from tests: tak
 
 [commands]
 format = "sh .ravdo/presets/godot/godot-tool format"
+format_check = "sh .ravdo/presets/godot/godot-tool format-check"
 lint = "sh .ravdo/presets/godot/godot-tool lint"
 test = "sh .ravdo/presets/godot/godot-tool test"
 run = "sh .ravdo/presets/godot/godot-tool run"
 shot = "sh .ravdo/presets/godot/godot-tool shot"
 smoke = "sh .ravdo/presets/godot/godot-tool smoke"
+
+[privacy]
+# The vendored GdUnit4 carries its authors' addresses and paths; it is third-party code (RV-294).
+skip_prefixes = ["addons/gdUnit4/"]
 
 [gates]
 debt_label = "playtest-debt"

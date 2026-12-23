@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import board, board_backend, check
+from . import board, board_backend, check, worker_state
 from .config import Config
 
 MAX_LINES = 40
@@ -44,12 +44,12 @@ def git(root: Path, *args: str) -> str:
 
 def worktrees(root: Path) -> list[dict]:
     found, cur = [], {}
+    recorded = {r["worktree"]: r["branch"] for r in worker_state.records(root)}
     for line in git(root, "worktree", "list", "--porcelain").splitlines() + [""]:
         if not line:
             if cur:
-                found.append(
-                    {"name": Path(cur["worktree"]).name, "branch": cur.get("branch", "(detached)")}
-                )
+                branch = cur.get("branch") or recorded.get(cur["worktree"], "(detached)")
+                found.append({"name": Path(cur["worktree"]).name, "branch": branch})
             cur = {}
             continue
         key, _, value = line.partition(" ")

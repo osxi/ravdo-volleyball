@@ -15,18 +15,28 @@ from . import harvest, prices, report, settings, share, store, suggest
 
 USAGE = (
     "usage: ravdo telemetry <command>\n\n"
-    "  harvest <ID>|--all                 one attempt record per session of this project\n"
-    "  outcome <ID> <signal> <value>      signals: check_full, corrections, accepted, "
-    "escalated_to, regression\n"
+    "  harvest <ID>|--all                 one attempt record per session of this project;\n"
+    "                                     git outcomes refresh for every stored task;\n"
+    "                                     imports task worktree timings\n"
+    "  outcome <ID> <signal> <value> [--attempt N] [--note TEXT] [--jobs a,b]\n"
+    "                                     signals: check_full, corrections, accepted, "
+    "escalated_to,\n"
+    "                                     regression, handoff_complete, merged, "
+    "human_intervention\n"
     "  coordinator <ID> [--seconds N]     record a slice the coordinator did itself "
     "(excluded from suggest)\n"
     "  prices [--apply]                   propose price changes from the public pages (network)\n"
-    "  report [--by DIM] [--json]         DIM: provider, model, effort, category, size, "
+    "  report [--by DIM[,DIM]] [--json]   DIM: provider, model, effort, category, size, "
     "period (default: all)\n"
+    "         [--role worker|planner|all] sessions in task worktrees (default), in the main "
+    "checkout, or both\n"
+    "         [--since YYYY-MM-DD]        only records from that UTC date on\n"
     "  share [--yes]                      copy this project's records to the user store "
     "([telemetry] share)\n"
     "  suggest --size S|M|L --category C [--lane X] [--scope project|user]\n"
-    "  conformance [name|path]           test the telemetry store profile\n"
+    "  conformance [name|path]           test the telemetry store profile\n\n"
+    f"{store.OVERRIDE}=DIR  keep the bundled jsonl store in DIR, not telemetry/ (tests, CI);\n"
+    "                        a relative DIR is relative to the project root\n"
 )
 
 
@@ -82,8 +92,12 @@ def command(argv: list[str], cfg: Config, claude=None, codex=None, fetch=None) -
         if task and not cfg_set.task_from_branch(f"feat/{task.lower()}"):
             print(f"ravdo: {rest[0]!r} is not a {cfg.prefix}-N task id", file=sys.stderr)
             return 2
+        # Before the sessions: their check_s comes from these records.
+        imported = harvest.gather_timings(cfg_set, db, task)
         seen, written, skipped = harvest.run(cfg_set, db, task, claude, codex)
         print(f"harvested {seen} session(s), wrote {written} record(s)")
+        if imported:
+            print(f"imported {imported} timing record(s)")
         if skipped:
             print(f"warning: skipped {skipped} unreadable log line(s)", file=sys.stderr)
         return 0
@@ -91,7 +105,7 @@ def command(argv: list[str], cfg: Config, claude=None, codex=None, fetch=None) -
         return share.main(rest, cfg, db)
     if cmd == "suggest":
         return suggest.main(rest, cfg, db)
-    if cmd == "outcome" and len(rest) == 3:
+    if cmd == "outcome" and len(rest) >= 3:
         task, signal, raw = rest[0].upper(), rest[1], rest[2]
         if not cfg_set.task_from_branch(f"feat/{task.lower()}") or signal not in harvest.SIGNALS:
             print(
@@ -101,10 +115,11 @@ def command(argv: list[str], cfg: Config, claude=None, codex=None, fetch=None) -
             return 2
         try:
             value = harvest.parse_value(signal, raw)
+            extra = harvest.parse_flags(signal, value, rest[3:])
         except ValueError as err:
             print(f"ravdo: {err}", file=sys.stderr)
             return 2
-        db.append(store.OUTCOMES, harvest.outcome_record(task, signal, value))
+        db.append(store.OUTCOMES, harvest.outcome_record(task, signal, value, **extra))
         print(f"{task} {signal} = {json.dumps(value)}")
         return 0
     if cmd == "coordinator" and rest:
@@ -122,15 +137,17 @@ def command(argv: list[str], cfg: Config, claude=None, codex=None, fetch=None) -
         print(f"{task} recorded as a coordinator slice")
         return 0
     if cmd == "report":
-        dims = report.DIMENSIONS
-        if "--by" in rest:
-            dims = rest[rest.index("--by") + 1 : rest.index("--by") + 2] or ("",)
-            if dims[0] not in report.DIMENSIONS:
-                print(USAGE, file=sys.stderr)
-                return 2
-        data = {d: report.summarize(db, d) for d in dims}
-        data["timing"] = report.timing_rows(db)
-        if "--json" in rest:
+        try:
+            opts = report.parse_options(rest)
+        except ValueError as err:
+            print(f"ravdo: {err}\n{report.USAGE}", file=sys.stderr)
+            return 2
+        attempts = report.select(db, opts["role"], opts["since"])
+        data = {d: report.summarize(db, d, attempts=attempts) for d in opts["by"]}
+        if quota := report.quota_rows(attempts):  # absent for providers that report none
+            data["quota"] = quota
+        data["timing"] = report.timing_rows(db, opts["since"])
+        if opts["json"]:
             print(json.dumps(data, indent=2))
         else:
             for name, rows in data.items():

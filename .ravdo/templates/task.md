@@ -50,7 +50,7 @@ Fill every field that has something real to say; leave the rest empty rather tha
 | Type | One of `feature`, `bug`, `chore`, `spike`, `docs`, `human` (`human` for `lane-human`). |
 | Implementation Plan | Scope decisions and approach, written when the task is claimed (`--plan`). |
 | Implementation Notes | Running notes from the coordinator or worker: provider, model and effort at claim, deviations, hotspots (`--append-notes`). |
-| Final Summary | One line linking the CIR (`CIR-NNNN`) when the task is done, plus follow-up ids. |
+| Final Summary | At Done: what shipped, the merge commit, how it was checked, what was not verified; the CIR id if one was written, plus follow-up ids. |
 | Open questions | Checkbox lines under `## Open questions`: `- [ ]` unanswered, `- [x]` answered (answer after the question), `- [~]` deferred (reason after it). The coordinator asks the unanswered ones in the up-front confirmation; `ready` lists them and `worker launch` refuses the task until each is `[x]` or `[~]`. Workers never edit them. |
 | Definition of Done | The project defaults in `backlog/config.yml`; tick each at Done. Add task-specific items only when they differ. |
 
@@ -60,5 +60,7 @@ When claiming work, set status and assignee through `backlog task edit` and add 
 `--append-notes`; workers leave status In Progress for the coordinator.
 
 For Backlog.md boards, `ready` warns about priority/P-label mismatches and missing types.
-Setting Done warns when saved Definition of Done items remain unchecked. These warnings
-are advisory: the command still succeeds. Archived tasks are exempt from field warnings.
+`ready`, `check` and `tasks` print how many such warnings there are;
+`.ravdo/ravdo ready --warnings` lists each one. Setting Done warns when saved Definition of
+Done items remain unchecked. These warnings are advisory: the command still succeeds. Archived
+tasks are exempt from field warnings.

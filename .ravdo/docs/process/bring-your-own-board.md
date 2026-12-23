@@ -101,6 +101,29 @@ Name the file `ravdo-board-mine` in `.ravdo-plugins/` (then `backend = "mine"`) 
 or `board_sdk.conformance(path)` from Python. Both print the same lines as
 `ravdo board conformance` and exit 1 on any failure.
 
+## A database: Postgres or another
+
+The bundled `sqlite` backend (`lib/ravdo/sqlite_board.py`) is the pattern to copy. To back a
+board with Postgres, MySQL or another server, keep its design and change the connection:
+
+- **Driver.** Swap `sqlite3.connect` for your driver (for example `psycopg` for Postgres). The
+  driver is your dependency, not ravdo's: install it where the backend runs and read the
+  connection string from the environment, never from `ravdo.toml` in git.
+- **Schema.** Keep the normalized tables and an ordered `MIGRATIONS` list. SQLite stores the
+  version in `PRAGMA user_version`; elsewhere keep it in a one-row `schema_version` table,
+  updated in the same transaction as the step. Refuse a version newer than the code.
+- **Atomic create.** SQLite's `BEGIN IMMEDIATE` makes the database the lock. On Postgres take
+  `LOCK TABLE tasks IN SHARE ROW EXCLUSIVE MODE` (or `pg_advisory_xact_lock`) at the start of
+  the create transaction, keep the UNIQUE roadmap column, and number ids from the highest one
+  under that lock.
+- **Types.** Return `archived`, `draft` and each criterion's `done` as booleans and keep NULL as
+  `null`, or the task shape check fails.
+- **Export.** `export <dir>` reuses the flat-files writer, so any database board can hand its
+  tasks to a plain-file board.
+
+Run `.ravdo/ravdo board conformance <path>` against a scratch database before pointing a real
+project at it; the suite creates tasks.
+
 ## Before you rely on it
 
 - Statuses are exactly `To Do`, `In Progress` and `Done`; map your tool's states onto them.

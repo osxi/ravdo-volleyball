@@ -6,6 +6,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from ravdo.launcher_herdr import serve  # noqa: E402
+from ravdo import launcher, launcher_herdr  # noqa: E402
 
-serve()
+launcher.serve(launcher_herdr.handle)

@@ -1,8 +1,8 @@
 # CIR template
 
 Workers draft this body in their handoff without allocating a number. The coordinator runs
-`.ravdo/ravdo records new cir "Title"` for a meaningful completed slice and fills the record,
-including integration notes. The tool generates this built-in format; this reference file
+`.ravdo/ravdo records new cir "Title"` when [records.md](../docs/process/records.md) calls for a
+CIR and fills the record, including integration notes. The tool generates this built-in format; this reference file
 is not loaded as configuration.
 
 ```markdown

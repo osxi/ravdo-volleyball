@@ -1,0 +1,4 @@
+# ravdo:begin
+# Parallel slices each add a changelog entry; union keeps both sides when they merge.
+/CHANGELOG.md merge=union
+# ravdo:end

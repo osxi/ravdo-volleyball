@@ -6,7 +6,9 @@ reports/
 .env
 .env.*
 backlog/.roadmap-create.lock
+/.records.lock/
 /.ravdo/**/__pycache__/
+/.godot/
 # ravdo:end
 
 # Godot and development tools

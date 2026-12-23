@@ -3,8 +3,9 @@
 Reading tier: coordinator.
 
 Run this playbook when a person says “run the kickoff”. This is an agent-led conversation,
-not a CLI subcommand. After installation read `AGENTS.md`, `ravdo.toml`, the records index
-and applicable decisions; run `.ravdo/ravdo doctor` and `.ravdo/ravdo ready`.
+not a CLI subcommand: the agent leads (it asks, summarizes and drafts) and the human answers
+and accepts or amends each record. After installation read `AGENTS.md`, `ravdo.toml`, the
+records index and applicable decisions; run `.ravdo/ravdo doctor` and `.ravdo/ravdo ready`.
 Never silently contradict an accepted decision or claim a `lane-human` task.
 
 ## Shared working method
@@ -106,7 +107,7 @@ they use synthetic data only.
 - Summarize outputs, next ready task, unresolved decisions and actual baseline check status.
   A clean ready list does not prove the application check is green. Use the
   [handoff template](../../templates/handoff.md) for durable state and the
-  [records playbook](records.md) for a CIR of meaningful completed work.
+  [records playbook](records.md) for when completed work needs a CIR.
 
 ## ravdo's own seed as a worked example
 

@@ -1,4 +1,4 @@
-"""`ravdo check`: quick framework steps in order, then the project's jobs in parallel."""
+"""`ravdo check`: quick framework steps in order, format and lint, then the other jobs."""
 
 import json
 import math
@@ -13,19 +13,25 @@ from pathlib import Path
 from . import (
     adapter,
     board,
+    changelog_check,
     check_conformance,
     check_runner,
+    cpu_share,
     docs_budget,
+    gitattributes,
     hotspots,
     licensing,
     privacy_scan,
     records,
     spelling,
+    suite_limits,
     telemetry,
+    time_budgets,
 )
 from .config import Config
 
 CHECK_LOGS = Path("reports/check")
+GATES = ("format_check", "format", "lint")  # cheap jobs: the others start only when these pass
 
 
 def command_for(cfg: Config, name: str, full: bool) -> str:
@@ -51,8 +57,18 @@ def quick_steps(cfg: Config) -> list[tuple[str, object]]:
         ),
         ("docs budget", lambda: docs_budget.main(cfg)),
     ]
+    changelog = cfg.get("project", "changelog", default=gitattributes.DEFAULT)
+    guarded = cfg.get("check", "changelog_guard", default=True)  # false keeps the union rule
+    if changelog != "" and guarded is not False:  # "" opts out of the union rule and the guard
+        steps.append(("changelog", lambda: changelog_check.guard(root, changelog, guarded)))
+    if (root / changelog_check.RECORD).exists():  # judged whatever the two settings above say
+        steps.append(("acceptance record", lambda: changelog_check.record_step(root)))
     if cfg.get("licensing", "check"):
-        steps.append(("licensing", lambda: licensing.main(root, cfg.get("licensing"))))
+        found_by = cfg.get("commands", "licenses", default="")  # dependencies, from the preset
+        limit = cfg.get("check", "timeout")
+        steps.append(
+            ("licensing", lambda: licensing.main(root, cfg.get("licensing"), found_by, limit))
+        )
     if cfg.get("project", "spelling") == "en-US":
         steps.append(("spelling", lambda: spelling.main(cfg)))
     if cfg.get("hotspots", "files"):
@@ -79,7 +95,8 @@ def main(cfg: Config, args: list[str]) -> int:
     if args[:1] == ["conformance"]:
         return check_conformance.main(cfg, args[1:])
     full, timeout, jobs = parse_args(args)
-    return run(cfg, full=full, timeout=timeout, jobs=jobs)
+    limits = "--no-time-budgets" not in args
+    return run(cfg, full=full, timeout=timeout, jobs=jobs, limits=limits)
 
 
 def record_result(cfg: Config, failed: list[str], full: bool) -> None:
@@ -157,22 +174,67 @@ def execute(
     return results
 
 
+def stage(cfg: Config, specs: list[dict], timeout: int, jobs: int | None, full: bool) -> list[dict]:
+    """execute(), then time the jobs at once: telemetry reads a record's time as the run's end."""
+    results = execute(cfg, specs, timeout, jobs, full)
+    for r in results:
+        telemetry.record_timing(cfg, r["name"], r["secs"], r["rc"] == 0, full)
+    return results
+
+
+def caller_jobs() -> int | None:
+    """A RAVDO_JOBS the caller set, which the jobs inherit when there is no --jobs."""
+    value = os.environ.get("RAVDO_JOBS", "")
+    return int(value) if value.isdigit() and int(value) else None
+
+
+def share_cpus(specs: list[dict], active: int, jobs: int | None) -> tuple[list[dict], int | None]:
+    """(specs, the RAVDO_JOBS they get) when `active` checks run; alone, nothing changes.
+
+    The share travels in the command string, so any check runner passes it on.
+    """
+    width = jobs or caller_jobs()
+    if active < 2:
+        return specs, width
+    total = cpu_share.cpus()
+    part = cpu_share.split(active, total)
+    width = min(width or part, part)
+    print(f"{total} CPUs shared by {active} checks: RAVDO_JOBS={width}", flush=True)
+    return [{**s, "cmd": f"export RAVDO_JOBS={width}; {s['cmd']}"} for s in specs], width
+
+
 def run(
-    cfg: Config, full: bool = False, timeout: int | None = None, jobs: int | None = None
+    cfg: Config,
+    full: bool = False,
+    timeout: int | None = None,
+    jobs: int | None = None,
+    limits: bool = True,
 ) -> int:
     start = time.monotonic()
-    for name, fn in quick_steps(cfg):
+    names = list(cfg.get("check", "jobs", default=[])) + list(cfg.get("check", "extra", default={}))
+    if cfg.get("commands", "format_check"):
+        names.insert(0, "format_check")
+    budgeted = cfg.get("check", "time_budget", default={}) != {}
+    limited = cfg.get("check", "suite_limit", default={}) != {}
+    steps = quick_steps(cfg)
+    has_test = "test" in names and bool(command_for(cfg, "test", full))
+    if budgeted:
+        steps.append(("time budget", lambda: time_budgets.precheck(cfg, has_test)))
+    if limited:
+        steps.append(("suite limit", lambda: suite_limits.precheck(cfg, has_test)))
+    for name, fn in steps:
         print(f"== {name}", flush=True)
         if fn() != 0:
             print(f"FAILED: {name}")
             record_result(cfg, [name], full)
             return 1
-    names = list(cfg.get("check", "jobs", default=[])) + list(cfg.get("check", "extra", default={}))
     specs = []
     skipped = []
     for name in dict.fromkeys(names):
         cmd = command_for(cfg, name, full)
         if cmd:
+            if name == "test":
+                cmd = time_budgets.wrap(cfg, cmd, full, report=True)
             log = CHECK_LOGS / (re.sub(r"\W+", "-", name).strip("-") + ".log")
             specs.append({"name": name, "cmd": cmd, "log": str(log)})
         else:
@@ -180,16 +242,38 @@ def run(
             print(f"skip    {name} (no command in ravdo.toml)")
     cap = f", at most {jobs} at once" if jobs else " in parallel"
     print(f"== {len(specs)} job(s){cap} (logs in {CHECK_LOGS})", flush=True)
+    gates = sorted((s for s in specs if s["name"] in GATES), key=lambda s: GATES.index(s["name"]))
+    others = [s for s in specs if s["name"] not in GATES]
+    timeout = timeout or cfg.get("check", "timeout")
+    results, not_run = [], []
+    width = before = after = None
     try:
-        results = execute(cfg, specs, timeout or cfg.get("check", "timeout"), jobs, full)
+        if gates:
+            results += stage(cfg, gates, timeout, jobs, full)
+        if any(r["rc"] != 0 for r in results):
+            not_run = [s["name"] for s in others]
+        elif others:
+            with cpu_share.hold() as active:
+                others, width = share_cpus(others, active, jobs)
+                before = suite_limits.snapshot() if limited else None
+                results += stage(cfg, others, timeout, jobs, full)
+                after = suite_limits.snapshot() if limited else None
     except adapter.AdapterError as err:
         print(err)
         print("FAILED: check runner")
         record_result(cfg, ["check runner"], full)
         return 1
     failed = [r["name"] for r in results if r["rc"] != 0]
-    for r in results:
-        telemetry.record_timing(cfg, r["name"], r["secs"], r["rc"] == 0, full)
+    if not_run:
+        print(f"not run: {', '.join(not_run)} (format and lint come first)")
+    test = next((r for r in results if r["name"] == "test" and r["rc"] == 0), None)
+    if budgeted and test:  # a failed run's report may be partial
+        print("== time budget", flush=True)
+        if time_budgets.judge(cfg, full, limits) != 0:
+            failed.append("time budget")
+    if limited and test:
+        if suite_limits.judge(cfg, full, test["secs"], width, before, after) != 0:
+            failed.append("suite limit")
     for name in failed:
         print(f"FAILED: {name}")
     record_result(cfg, failed, full)
@@ -221,6 +305,12 @@ def passthrough(
     if not cmd:
         print(f"ravdo: no '{name}' command in ravdo.toml [commands]", file=sys.stderr)
         return 2
+    if name == "test":
+        try:
+            cmd = time_budgets.wrap(cfg, cmd, full, report=False)
+        except time_budgets.BudgetError as err:
+            print(f"ravdo: {err}", file=sys.stderr)
+            return 2
     tail = " " + shlex.join(extra) if extra else ""
     env = {**os.environ, "RAVDO_JOBS": str(jobs)} if jobs else None
     return telemetry.timed(

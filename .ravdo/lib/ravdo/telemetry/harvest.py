@@ -2,12 +2,12 @@
 
 import hashlib
 import re
-from datetime import datetime
 
-from . import sources, store
+from . import derive, sources, store, timesplit
+from .derive import COORDINATOR, outcome_record
 from .settings import Settings, git, label
 
-COORDINATOR = "coordinator"  # the `source` of records for slices without a worker
+COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 
 SIGNALS = {
     "check_full": bool,
@@ -15,15 +15,12 @@ SIGNALS = {
     "accepted": bool,
     "escalated_to": str,
     "regression": bool,
+    "handoff_complete": bool,
+    "merged": "commit",
+    "human_intervention": bool,
 }
-
-
-def seconds(a: str, b: str) -> int:
-    try:
-        fmt = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))  # noqa: E731
-        return max(int((fmt(b) - fmt(a)).total_seconds()), 0)
-    except ValueError:
-        return 0
+NOTE_MAX = 200
+NOTE_BAD = re.compile(r"[/\\~@]")  # paths and addresses stay out of the store
 
 
 def diff_shape(cfg: Settings, branch: str) -> dict:
@@ -51,7 +48,7 @@ def merge_advisor(advisor: dict) -> dict:
     return out
 
 
-def attempt_record(cfg: Settings, sess: sources.Session) -> dict:
+def attempt_record(cfg: Settings, sess: sources.Session, timings: dict | None = None) -> dict:
     task = cfg.task_from_branch(sess.branch)
     # A session id is hashed so the store never carries the provider's own identifiers.
     digest = hashlib.sha256(f"{sess.provider}:{sess.session_id}".encode()).hexdigest()[:16]
@@ -64,10 +61,18 @@ def attempt_record(cfg: Settings, sess: sources.Session) -> dict:
         "effort": label(sess.effort),
         "started": sess.started,
         "ended": sess.ended,
-        "duration_s": seconds(sess.started, sess.ended),
         "turns": sess.turns,
         "tokens": sess.tokens,
+        "role": cfg.role(sess.cwd, sess.branch),
     }
+    if sess.quota:  # only providers that log plan limits
+        rec["quota"] = [
+            {"window_minutes": m, "used_percent": sess.quota[m]} for m in sorted(sess.quota)
+        ]
+    # duration_s is active time (wall_s minus idle_s); wall_s is first-to-last timestamp.
+    rec.update(timesplit.split(sess, timesplit.runs(timings or {}, task) if task else []))
+    if sess.context:  # absent when the log has no per-request usage
+        rec["context"] = sess.context
     if sess.advisor:  # absent for sessions without /advisor, so their records are unchanged
         rec["advisor"] = merge_advisor(sess.advisor)
     rec.update(cfg.task_meta(task) if task else {"category": "unknown", "size": "unknown"})
@@ -101,28 +106,41 @@ def coordinator_run(
         db.append(store.OUTCOMES, outcome_record(task, "accepted", True, COORDINATOR))
 
 
-def git_outcomes(cfg: Settings, db: store.AdapterStore, task: str) -> None:
-    """accepted=true when the base branch has this task's merge or done commit subject."""
-    if db.load(store.OUTCOMES).get(f"{task}:accepted", {}).get("source") == "manual":
-        return
-    subjects = git(cfg.root, "log", cfg.base_branch, "--format=%s").splitlines()
-    pats = [
-        re.compile(p.replace("{id}", re.escape(task)), re.I) for p in (cfg.merge_re, cfg.done_re)
-    ]
-    if any(p.search(s) for p in pats for s in subjects):
-        db.append(store.OUTCOMES, outcome_record(task, "accepted", True, "git"))
-
-
-def outcome_record(task: str, signal: str, value, source: str = "manual") -> dict:
+def timing_copy(rec: dict) -> dict | None:
+    """The known fields of a timing record read from a checkout, or None when unusable."""
+    rid, secs, task = rec["id"], rec.get("seconds"), rec.get("task")
+    if rec.get("kind") != "timing" or len(rid) > NOTE_MAX or NOTE_BAD.search(rid):
+        return None
+    if type(secs) not in (int, float) or not 0 <= secs < float("inf"):
+        return None
     return {
-        "id": f"{task}:{signal}",
-        "kind": "outcome",
-        "task": task,
-        "signal": signal,
-        "value": value,
-        "source": source,
-        "at": store.now(),
+        "id": rid,
+        "kind": "timing",
+        "name": label(rec.get("name")),
+        "seconds": secs,
+        "ok": rec.get("ok") is True,
+        "full": rec.get("full") is True,
+        "task": None if task is None else label(task),
+        "at": label(rec.get("at")),
     }
+
+
+def gather_timings(cfg: Settings, db: store.AdapterStore, task: str | None) -> int:
+    """Import the timing records each checkout wrote to its own telemetry/ (all tasks when
+    None). A record id already stored is never written again. Returns the number imported."""
+    known = set(db.load(store.TIMINGS))
+    count = 0
+    for root in cfg.task_checkouts():
+        try:
+            found = store.Store(root).load(store.TIMINGS)
+        except UnicodeError:
+            continue
+        for rid, raw in found.items():
+            rec = None if rid in known else timing_copy(raw)
+            if rec and (task is None or rec["task"] == task):
+                count += db.append(store.TIMINGS, rec)
+                known.add(rid)
+    return count
 
 
 def run(
@@ -131,8 +149,9 @@ def run(
     """Harvest a task (all when None). Returns (sessions seen, records written, lines skipped)."""
     seen = written = skipped = 0
     tasks: set[str] = set()
-    for sess in sources.sessions(cfg.owns, claude, codex):
-        rec = attempt_record(cfg, sess)
+    timings = db.load(store.TIMINGS)
+    for sess in sources.sessions(cfg.owns, claude, codex, cfg.owns_removed, cfg.branch_of):
+        rec = attempt_record(cfg, sess, timings)
         if task and rec["task"] != task:
             continue
         seen += 1
@@ -140,8 +159,13 @@ def run(
         written += db.append(store.ATTEMPTS, rec)
         if rec["task"]:
             tasks.add(rec["task"])
-    for t in sorted(tasks):
-        git_outcomes(cfg, db, t)
+    # Derive from git even when no session is seen any more (the worktree is gone by then),
+    # and for every stored task: a later fix on the base branch can belong to an older one.
+    if task:
+        tasks.add(task)
+    for name in (store.ATTEMPTS, store.OUTCOMES):
+        tasks.update(r["task"] for r in db.load(name).values() if r.get("task"))
+    derive.run(cfg, db, tasks)
     return seen, written, skipped
 
 
@@ -153,6 +177,10 @@ def parse_value(signal: str, raw: str):
         if raw.lower() in ("false", "no", "0"):
             return False
         raise ValueError(f"{signal} takes true or false")
+    if kind == "commit":
+        if not COMMIT.match(raw.lower()):
+            raise ValueError(f"{signal} takes a commit id (7 to 40 hex digits)")
+        return raw.lower()
     if kind is int:
         if not raw.isdigit():
             raise ValueError(f"{signal} takes a whole number")
@@ -160,3 +188,35 @@ def parse_value(signal: str, raw: str):
     if label(raw) == "unknown":
         raise ValueError(f"{signal} takes a short model name")
     return raw
+
+
+def parse_flags(signal: str, value, flags: list[str]) -> dict:
+    """--attempt N, --note TEXT and --jobs a,b (failed jobs, only with check_full false)."""
+    out: dict = {}
+    if len(flags) % 2:
+        raise ValueError("each of --attempt, --note and --jobs takes a value")
+    for flag, raw in zip(flags[::2], flags[1::2], strict=True):
+        name = flag.removeprefix("--")
+        if name not in ("attempt", "note", "jobs") or not flag.startswith("--") or name in out:
+            raise ValueError(f"unknown or repeated flag {flag!r}")
+        if name == "attempt":
+            if not raw.isdigit() or int(raw) < 1:
+                raise ValueError("--attempt takes a whole number from 1")
+            out[name] = int(raw)
+        elif name == "note":
+            if (
+                not raw.strip()
+                or len(raw) > NOTE_MAX
+                or NOTE_BAD.search(raw)
+                or not raw.isprintable()
+            ):
+                raise ValueError(f"--note takes up to {NOTE_MAX} plain characters, no paths")
+            out[name] = raw.strip()
+        else:
+            if (signal, value) != ("check_full", False):
+                raise ValueError("--jobs goes only with check_full false")
+            jobs = [j.strip() for j in raw.split(",")]
+            if not all(jobs) or any(label(j) != j for j in jobs):
+                raise ValueError("--jobs takes comma-separated job names")
+            out[name] = jobs
+    return out

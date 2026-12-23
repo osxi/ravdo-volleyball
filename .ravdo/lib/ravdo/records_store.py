@@ -18,7 +18,14 @@ RESULTS = {
 class Store(adapter.Adapter):
     def __init__(self, cfg, name, path, in_process=False):
         super().__init__(
-            cfg, "records", name, path, required=recordshape.VERBS, results=RESULTS, timeout=TIMEOUT
+            cfg,
+            "records",
+            name,
+            path,
+            required=recordshape.VERBS,
+            results=RESULTS,
+            extra={"paths": list},
+            timeout=TIMEOUT,
         )
         self.in_process = in_process
 

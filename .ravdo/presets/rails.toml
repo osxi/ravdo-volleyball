@@ -1,0 +1,35 @@
+# Format and authoring notes: .ravdo/docs/process/presets.md
+# setup, test, lint and format go through a small wrapper (.ravdo/presets/rails/rails-tool); see its
+# header for the frozen install, how it picks rspec or minitest and finds rubocop. Needs Ruby and
+# Bundler. No format_check: its command would be plain `rubocop`, which `lint` runs before `test`.
+
+[preset]
+name = "rails"
+description = "Rails apps: rspec or minitest, rubocop, bin/dev and a Playwright screenshot hint."
+project_rules = """\
+- `.ravdo/ravdo setup` installs gems only. In a fresh clone or worktree, run `bin/rails db:prepare` \
+before starting the app.
+- After adding a migration, run `bin/rails db:migrate` and commit `db/schema.rb` (or \
+`db/structure.sql`) with it; tests load the schema into the test database and stop while a \
+migration is pending.
+- Worktrees on one database server (PostgreSQL, MySQL) share databases: give each worktree its own \
+database names before running tests in parallel. SQLite files inside the project are already separate."""
+gate_wording = "A change to how a page looks cannot be judged from tests. With the app running (`.ravdo/ravdo run`), capture the page with Playwright (needs Node; once: `npx playwright install chromium`, with `--with-deps` on a Linux machine missing the browser's system libraries): `mkdir -p reports/shot && npx playwright screenshot http://localhost:3000 reports/shot/page.png`. Then look at the image."
+
+[commands]
+setup = "sh .ravdo/presets/rails/rails-tool setup"
+format = "sh .ravdo/presets/rails/rails-tool format"
+lint = "sh .ravdo/presets/rails/rails-tool lint"
+test = "sh .ravdo/presets/rails/rails-tool test"
+test_full = "sh .ravdo/presets/rails/rails-tool test-full"
+run = "bin/dev"
+
+[board.roadmap_categories]
+FE = "front end"
+BE = "back end"
+API = "API"
+DB = "database"
+UX = "interface and feedback"
+OPS = "operations"
+EN = "engineering"
+HU = "human check"

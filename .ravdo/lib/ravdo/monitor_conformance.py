@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from . import adapter, adapter_conformance, config, monitor, worker
+from . import adapter, adapter_conformance, config, headless, monitor, worker, worker_state
 
 # Read-only terminal tool doubles. Status changes belong to the test driver, not the monitor.
 TOOL = r"""#!/usr/bin/env python3
@@ -45,12 +45,23 @@ def checks(s):
     state = root / "reports/monitor-state.json"
     handoff = root / "reports/handoff.md"
     req = {"worker": "fixture-worker", "worktree": str(root)}
+    try:
+        reports = s.backend.capabilities().get("statuses", monitor.STATUSES)
+    except adapter.AdapterError:  # the capabilities check says so
+        reports = monitor.STATUSES
+    process = {**req, "branch": "feat/monitor", "pid": os.getpid()}
 
     def set_status(value):
         state.write_text(json.dumps({"worker": req["worker"], "status": value}))
+        # The same state as the headless launcher records it: this process, or one that ended.
+        lives = headless.identity(os.getpid()) if value == "working" else {"started": "ended"}
+        worker_state.save_agent(
+            root, {**process, "namespace": headless.process_namespace()} | lives
+        )
 
     def normalized():
-        for value in monitor.STATUSES:
+        assert {"working", "gone"} <= set(reports) <= set(monitor.STATUSES), reports
+        for value in reports:
             set_status(value)
             adapter_conformance.unchanged(s, lambda value=value: assert_status(value))
 
@@ -59,6 +70,7 @@ def checks(s):
 
     def missing():
         state.unlink(missing_ok=True)
+        worker_state.drop(root, process["branch"])
         assert_status("gone")
 
     def invalid():
@@ -85,7 +97,8 @@ def checks(s):
             stray.write_text("synthetic")
         else:
             stray.unlink(missing_ok=True)
-        statuses = iter([*states, "gone"])
+        # A worker whose process ends with its turn is gone where another would wait for input.
+        statuses = iter([*(v if v in reports else "gone" for v in states), "gone"])
         polls = 0
 
         def tick(_):
@@ -111,7 +124,8 @@ def checks(s):
                 interval=0,
                 idle_polls=idle_polls,
             )
-        return rc, out.getvalue().splitlines()
+        lines = out.getvalue().splitlines()  # a hint may follow "agent gone"
+        return rc, ["agent gone" if x.startswith("agent gone (") else x for x in lines]
 
     def ready():
         assert events(["working", "idle"]) == (0, ["READY: 1 commits"])
@@ -122,6 +136,9 @@ def checks(s):
         rc, lines = events(["working"], text="HANDOFF COMPLETE\nextra\n")
         assert rc == 1 and lines == ["agent gone"], lines
         # While working, even a complete handoff cannot end the watch early.
+        if "blocked" not in reports:
+            assert events(["working", "working", "gone"]) == (0, ["READY: 1 commits"])
+            return
         rc, lines = events(["working", "blocked"])
         assert rc == 0 and lines[0].startswith("BLOCKED:"), lines
 
@@ -163,6 +180,10 @@ def checks(s):
             ["IDLE ~10 min without handoff (commits=1)", "agent gone"],
         )
 
+    def needing(*values, test):
+        absent = f"skipped: {' and '.join(values)} not in this monitor's statuses"
+        return test if set(values) <= set(reports) else lambda: absent
+
     s.check("normalized statuses", normalized)
     s.check("missing worker is gone", missing)
     s.check("invalid status changes nothing", invalid)
@@ -171,8 +192,8 @@ def checks(s):
     s.check("handoff must end with marker", marker)
     s.check("commit threshold and correction phrase", commits)
     s.check("dirty handoff speaks once", dirty)
-    s.check("blocked once per stretch", blocked)
-    s.check("idle and done share idle accounting", idle)
+    s.check("blocked once per stretch", needing("blocked", test=blocked))
+    s.check("idle and done share idle accounting", needing("idle", "done", test=idle))
 
 
 def run(value, cfg=None):
@@ -218,14 +239,13 @@ def main(cfg, args):
     if len(args) > 1:
         print("usage: ravdo worker monitor conformance [name|path]", file=sys.stderr)
         return 2
-    value = args[0] if args else cfg.get("worker", "monitor", default=monitor.DEFAULT)
+    value = args[0] if args else monitor.choice(cfg)
     try:
         results = run(value, cfg)
     except (adapter.AdapterError, OSError, subprocess.SubprocessError) as err:
         print(f"ravdo: {err}", file=sys.stderr)
         return 1
-    for name, ok, detail in results:
-        print(f"{'ok      ' if ok else 'FAILED  '}{name}" + (f": {detail}" if not ok else ""))
+    adapter_conformance.show(results)
     passed = sum(ok for _, ok, _ in results)
     print(f"worker monitor conformance: {passed} of {len(results)} passed")
     return int(passed != len(results))

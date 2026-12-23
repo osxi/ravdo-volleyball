@@ -158,6 +158,23 @@ def checks() -> list[tuple[str, object]]:
             assert res["rc"] == 0, res
             assert read(cfg, "which.out").strip() == want, f"check job: {read(cfg, 'which.out')}"
 
+    def check_job_cap():
+        cfg = scratch({"test": "echo [$RAVDO_JOBS] > jobs.out"})
+        saved = dict(os.environ)
+        os.environ.pop("RAVDO_JOBS", None)
+        try:
+            for jobs, want in ((2, "[2]"), (None, "[]")):
+                cmd = check.command_for(cfg, "test", False)
+                spec = {"name": "test", "cmd": cmd, "log": "t.log"}
+                with contextlib.redirect_stdout(io.StringIO()):
+                    (res,) = check.execute(cfg, [spec], 30, jobs, False)
+                assert res["rc"] == 0, res
+                got = read(cfg, "jobs.out").strip()
+                assert got == want, f"check job saw RAVDO_JOBS as {got}, wanted {want}"
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
     return [
         *command_checks("test"),
         *command_checks("format"),
@@ -165,6 +182,7 @@ def checks() -> list[tuple[str, object]]:
         ("test: --full selects test_full, plain test does not", full_selected),
         ("public override replaces the command, keeps caller cwd", public_override),
         ("check jobs use [commands] strings, not public overrides", check_ignores_override),
+        ("check --jobs N sets RAVDO_JOBS for a job (unset without)", check_job_cap),
     ]
 
 

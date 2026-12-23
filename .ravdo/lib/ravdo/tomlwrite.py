@@ -1,7 +1,8 @@
 """A small TOML writer for ravdo.toml: strings, booleans, numbers, lists of scalars, nested tables.
 
-Empty tables are left out (every default table is empty-safe). Strings and lists use JSON syntax,
-which is valid TOML for these value types.
+Empty tables are left out (every default table is empty-safe). Values use JSON syntax, which is
+valid TOML for these types except for characters above U+FFFF: TOML rejects the surrogate pair JSON
+writes for them, so strings and quoted keys write those as TOML's eight-digit escape.
 """
 
 import json
@@ -11,11 +12,20 @@ BARE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def key(name: str) -> str:
-    return name if BARE.fullmatch(name) else json.dumps(name)
+    return name if BARE.fullmatch(name) else string(name)
+
+
+def string(text: str) -> str:
+    escaped = (json.dumps(c)[1:-1] if ord(c) <= 0xFFFF else f"\\U{ord(c):08X}" for c in text)
+    return f'"{"".join(escaped)}"'
 
 
 def value(item) -> str:
-    if isinstance(item, (str, bool, int, float, list)):
+    if isinstance(item, str):
+        return string(item)
+    if isinstance(item, list):
+        return f"[{', '.join(value(v) for v in item)}]"
+    if isinstance(item, (bool, int, float)):
         return json.dumps(item)
     raise TypeError(f"cannot write {type(item).__name__} as TOML")
 

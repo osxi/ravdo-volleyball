@@ -8,14 +8,17 @@ listed.
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 PATH = ".ravdo/lock.json"
 # Applied prices belong to the project, even though they live beside the shipped seed.
 LOCAL_PRICES = ".ravdo/data/telemetry_prices.local.json"
 # Installed from a ravdo checkout; keep its path out of the lock (privacy, determinism).
 LOCAL = "local"
+SCP_STYLE = re.compile(r"^[\w.-]+@[\w.-]+:(?!//)[^\s?#]+$")  # user@host:path (CDR-0005)
 
 
 def digest(path: Path) -> str:
@@ -59,7 +62,8 @@ def source_commit(repo: Path, paths: tuple[str, ...] = ("framework", "scaffold")
     head = git("rev-parse", "HEAD")
     if head.returncode:
         return ""
-    dirty = git("status", "--porcelain", "--", *paths).stdout.strip()
+    # No index refresh: a stopped init kills this git, which would leave index.lock behind.
+    dirty = git("--no-optional-locks", "status", "--porcelain", "--", *paths).stdout.strip()
     return head.stdout.strip() + ("-dirty" if dirty else "")
 
 
@@ -69,3 +73,34 @@ def write(root: Path, version: str, source: str, commit: str) -> str:
         render(version, source, commit, managed_files(root)).encode("utf-8")
     )  # no newline translation
     return PATH
+
+
+def clean_origin(raw: str) -> str:
+    """The lock source for an origin URL (CDR-0005): https, ssh:// or scp-style only, https
+    userinfo, ssh password, query and fragment dropped; anything else is LOCAL."""
+    raw = raw.strip()
+    if SCP_STYLE.match(raw):
+        return raw
+    try:
+        parts = urlsplit(raw)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return LOCAL
+    if parts.scheme not in ("https", "ssh") or not host or any(c.isspace() for c in raw):
+        return LOCAL
+    if ":" in host:
+        host = f"[{host}]"
+    user = parts.username if parts.scheme == "ssh" and parts.username else ""
+    netloc = (f"{user}@" if user else "") + host + (f":{port}" if port else "")
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+def origin_source(repo: Path) -> str:
+    """Cleaned `origin` URL of the checkout at repo; LOCAL without git, origin or a network URL."""
+    done = subprocess.run(
+        ["git", "-C", str(repo), "config", "--get", "remote.origin.url"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return clean_origin(done.stdout) if done.returncode == 0 else LOCAL

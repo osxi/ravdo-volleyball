@@ -11,14 +11,17 @@ from . import (
     board_backend,
     board_conformance,
     brief,
+    changelog_accept,
     check,
     command_conformance,
     config,
     docs_budget,
     doctor,
+    followups,
     hotspots,
     init,
     install,
+    licensing_add,
     plugins,
     preset_conformance,
     privacy_scan,
@@ -67,11 +70,20 @@ def passthrough(name: str) -> Builtin:
     return Builtin(lambda cfg, rest: check.passthrough_main(cfg, name, rest))
 
 
+def cmd_test(cfg: config.Config, rest: list[str]) -> int:
+    if "--help" in rest or "-h" in rest:
+        print("usage: ravdo test [--full] [--jobs N] [args ...]")
+        print("\nRun [commands].test; --full uses [commands].test_full when configured.")
+        print("--jobs N caps workers via RAVDO_JOBS; other arguments go to the test command.")
+        return 0
+    return check.passthrough_main(cfg, "test", rest)
+
+
 BUILTINS: dict[str, Builtin] = {
     "version": Builtin(cmd_version, needs_project=False),
     "init": Builtin(lambda cfg, rest: install.main(rest), needs_project=False),
     "upgrade": Builtin(lambda cfg, rest: upgrade.main(cfg, rest)),
-    "doctor": Builtin(lambda cfg, rest: doctor.main(cfg, frozenset(BUILTINS))),
+    "doctor": Builtin(lambda cfg, rest: doctor.main(cfg, frozenset(BUILTINS), rest)),
     "config": Builtin(cmd_config),
     "ready": Builtin(
         lambda cfg, rest: board.main(
@@ -79,6 +91,7 @@ BUILTINS: dict[str, Builtin] = {
         )
     ),
     "handoff": Builtin(lambda cfg, rest: brief.handoff_main(rest), needs_project=False),
+    "followups": Builtin(lambda cfg, rest: followups.main(rest, cfg.root)),
     "tasks": Builtin(lambda cfg, rest: brief.tasks_main(rest, cfg.root)),
     "resume": Builtin(lambda cfg, rest: resume.main(cfg, rest)),
     "backlog": Builtin(cmd_backlog),
@@ -93,15 +106,15 @@ BUILTINS: dict[str, Builtin] = {
         )
     ),
     "check": Builtin(lambda cfg, rest: check.main(cfg, rest)),
+    "changelog": Builtin(lambda cfg, rest: changelog_accept.main(cfg, rest)),
+    "licensing": Builtin(lambda cfg, rest: licensing_add.main(cfg, rest)),
     "command": Builtin(lambda cfg, rest: command_conformance.main(cfg, rest)),
     "spelling": Builtin(lambda cfg, rest: spelling.main(cfg)),
     "hotspots": Builtin(lambda cfg, rest: hotspots.main(cfg)),
-    "docs-budget": Builtin(lambda cfg, rest: docs_budget.main(cfg)),
+    "docs-budget": Builtin(lambda cfg, rest: docs_budget.main(cfg, rest)),
     "worker": Builtin(lambda cfg, rest: worker.main(cfg, rest)),
-    **{
-        name: passthrough(name)
-        for name in ("setup", "format", "lint", "test", "run", "shot", "smoke")
-    },
+    "test": Builtin(cmd_test),
+    **{name: passthrough(name) for name in ("setup", "format", "lint", "run", "shot", "smoke")},
 }
 
 

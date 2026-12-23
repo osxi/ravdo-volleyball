@@ -29,7 +29,7 @@ returns `{delivered: true|false}`. Unknown fields are ignored.
 | --- | --- |
 | `blocked` | Worker needs approval; once per blocked stretch |
 | `ready` | Handoff complete, committed and clean; the watch then returns 0 |
-| `dirty` | Handoff complete over a dirty worktree; once |
+| `dirty` | Handoff complete over a dirty worktree; once. For a Codex worker it reads `DONE, awaiting your commit` and the watch returns 0 |
 | `idle` | About ten minutes idle or done without a handoff; once per stretch |
 | `gone` | Worker no longer exists; the watch returns 1 |
 

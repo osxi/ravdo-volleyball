@@ -8,4 +8,4 @@ title: "Engineering health"
 Standing milestone for engineering follow-ups with no user feature of their own: tooling, test
 speed and hygiene, policies, refactors.
 
-**Done when:** never; keep open tasks small and each tied to its CIR.
+**Done when:** never; keep open tasks small and each closed with a Final Summary.

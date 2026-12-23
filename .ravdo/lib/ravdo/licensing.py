@@ -1,11 +1,16 @@
 """Licensing check: third-party files must be registered, allowed, hashed and credited.
 
 Driven by [licensing] in ravdo.toml (policy in docs/process/licensing.md). Heuristic on purpose:
-it proves the paperwork is consistent, not that a license is correctly identified.
+it proves the paperwork is consistent, not that a license is correctly identified. A preset's
+[commands].licenses command adds the licenses the project's dependencies declare (RV-56).
 """
 
 import hashlib
+import json
+import os
+import signal
 import subprocess
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -80,8 +85,84 @@ def problems(root: Path, lic: dict) -> list[str]:
     return errs
 
 
-def main(root: Path, lic: dict) -> int:
+def _run(root: Path, command: str, timeout: int) -> tuple[int | None, bytes, str]:
+    """(exit status, or None after a timeout, stdout, stderr) of a shell command run in `root`."""
+    # Files, not pipes: a child that outlives the shell cannot hold the call open.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(
+            command,
+            shell=True,
+            cwd=root,
+            stdout=out,
+            stderr=err,
+            start_new_session=os.name == "posix",  # so a timeout can kill the children too
+        )
+        try:
+            rc = proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            rc = None
+        finally:
+            if proc.returncode is None:  # timed out, or interrupted
+                if os.name == "posix":
+                    os.killpg(proc.pid, signal.SIGKILL)
+                else:
+                    proc.kill()
+                proc.wait()
+        out.seek(0)
+        err.seek(0)
+        return rc, out.read(), err.read().decode("utf-8", errors="replace").strip()
+
+
+def _findings(output: bytes) -> list[dict]:
+    """The dependencies a [commands].licenses command printed; ValueError says what is wrong."""
+    data = json.loads(output.decode("utf-8"))
+    found = data.get("dependencies") if isinstance(data, dict) else None
+    if not isinstance(found, list):
+        raise ValueError('expected an object with a "dependencies" list')
+    for dep in found:
+        if not (
+            isinstance(dep, dict)
+            and isinstance(dep.get("name"), str)
+            and dep["name"]
+            and isinstance(dep.get("version"), str)
+            and "license" in dep
+            and isinstance(dep["license"], str | None)
+        ):
+            raise ValueError(f"each dependency needs name, version and license, not {dep!r}")
+    return found
+
+
+def dependency_problems(root: Path, lic: dict, command: str, timeout: int) -> list[str]:
+    """What is wrong with the dependencies `command` reports; a command that cannot say fails."""
+    label = "[commands].licenses"
+    rc, output, stderr = _run(root, command, timeout)
+    said = f"\n{stderr}" if stderr else ""
+    if rc is None:
+        return [f"{label} timed out after {timeout}s: {command}{said}"]
+    if rc != 0:
+        return [f"{label} failed (exit {rc}): {command}{said}"]
+    try:
+        found = _findings(output)
+    except ValueError as exc:
+        return [f"{label} printed unreadable output: {exc}{said}"]
+    allowed = {x.lower() for x in lic.get("allowlist", [])}
+    errs = []
+    for dep in found:
+        who = f"dependency {dep['name']}@{dep['version']}"
+        name = (dep["license"] or "").strip()
+        if not name:
+            errs.append(f"{who}: license unknown")
+        elif name.lower() not in allowed:
+            errs.append(
+                f"{who}: license {name} is not on the allowlist ({', '.join(lic['allowlist'])})"
+            )
+    return errs
+
+
+def main(root: Path, lic: dict, command: str = "", timeout: int = 900) -> int:
     errs = problems(root, lic)
+    if command:
+        errs += dependency_problems(root, lic, command, timeout)
     for line in errs:
         print(line)
     return 1 if errs else 0

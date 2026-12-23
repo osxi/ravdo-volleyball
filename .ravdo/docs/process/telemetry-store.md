@@ -36,11 +36,26 @@ at the 1-hour rate). Harvest preserves these disjoint buckets for worker and adv
 Older logs or stored records with only aggregate cache writes use the 5-minute rate;
 harvest again to recover the split where the source logs provide it. A missing rate for
 a nonzero bucket makes cost unknown.
+Codex cumulative `cache_write_input_tokens`, when reported, populate `tokens.cache_write`
+and use the model's short-write rate. Harvest subtracts both cache reads and writes from
+Codex's inclusive input total so costs count each token once. Missing write counts stay zero;
+harvest again to update previously stored Codex attempts.
 Price lookup prefers the exact model id, then tries the base id after removing a trailing
 `-YYYYMMDD` or `-YYYY-MM-DD` session date. Other suffixes remain unpriced.
 Each report slice sums the attempts' worker and advisor costs using the current price file,
 in both table and JSON output. If any nonzero usage is unpriced, the slice shows `unknown`
 instead of a partial total. These are API-equivalent estimates, not subscription charges.
+`report` also shows `avg_model_minutes`, `avg_check_minutes`, `avg_tools_minutes` and
+`avg_idle_minutes`, averaged over attempts that have a `time` record; attempts without one stay
+out of the average, and a slice with none shows them blank (`null` in JSON), not zero. So the
+parts need not add up to `avg_minutes`, which averages every attempt.
+Harvest adds a `context` object when the log has per-request usage: `peak` and `avg` prompt
+tokens per model request (Claude: input plus cache read and write; Codex: the last turn's
+input), `requests`, and the session's `cache_read` and `cache_write` (`null` when the source
+logs no cache writes). `report` averages them per attempt as `avg_context`,
+`avg_peak_context`, `avg_cache_read` and `avg_cache_write` over attempts that record each,
+blank otherwise; period rows add `context_delta`, the change from the last earlier period
+with a value. `--by` takes a comma-separated list, such as `--by size,period`.
 The shipped seed is `.ravdo/data/telemetry_prices.json`. `telemetry prices --apply` writes
 `.ravdo/data/telemetry_prices.local.json`, which takes precedence for reports and suggestions.
 The local file is gitignored by `*.local.*` and does not dirty the worktree. Upgrade preserves
@@ -65,6 +80,86 @@ report store errors and fail; recording a timing always remains best effort, inc
 selection, negotiation, malformed output, timeout, signal and storage errors. A failed
 timing write preserves the command's result and never switches to JSONL.
 
+## Attempt time
+
+Harvest splits each attempt's wall time. `wall_s` is first-to-last log timestamp, which is
+what `duration_s` meant before RV-30. `duration_s` is now active time: `wall_s` minus
+`time.idle_s`. `time` holds `model_s`, `check_s`, `tools_s` and `idle_s`, which sum to `wall_s`.
+A turn runs from a prompt (Claude: a real user message; Codex: `turn_context`) to the
+last model reply or tool result before the next prompt. Gaps between turns are idle: waiting
+for input, a resumed conversation, and the tail after the handoff, where hook and status lines
+do not count as work. Tool calls pair by id (Claude `tool_use`/`tool_result`, Codex
+`call_id`). A call is clipped to its turn, and overlapping calls are merged. A call without a
+result ends at the next logged event. `check_s` is the overlap of those calls with the task's
+`timings` records, taken as `[at - seconds, at]`. `tools_s` is the rest of the call time, and
+`model_s` is the remainder of the turn. `active_s` appears only when the provider logs an API
+duration (Claude's `totalAPIDuration`). Rerunning harvest recomputes stored attempts.
+Each checkout records its command timings where it runs. Before reading sessions, `harvest`
+imports into the selected store the records in `telemetry/timings.jsonl` of the main checkout
+and of every worktree on a task branch: the harvested task's only with `<ID>`, all with
+`--all`. A record id already stored is not written again. Only the timing fields are copied,
+and unusable records are skipped.
+
+## Roles, date window and plan quota
+
+Harvest tags each attempt `role`: `planner` for a session in the main checkout, `worker` for one
+in another worktree, removed ones included. `report` shows `--role worker` by default; `planner`
+and `all` select the others. An attempt without a role (harvested earlier, or a coordinator
+slice) counts as `worker`. Harvesting again tags stored sessions that still have logs, so planner
+sessions then leave the default report.
+
+`report --since YYYY-MM-DD` keeps attempts that started, and timings recorded, on or after that
+UTC date. `report` refuses any other option or value with a usage line and exit 2.
+
+Codex logs its plan limits, so harvest stores on the attempt `quota`: the highest `used_percent`
+per `window_minutes` that the session saw. When the selected attempts have any, `report` adds a
+`quota` section with `peak_used_percent` per provider and window length. The percent is the
+account's level, including use by other sessions and projects, so it is never summed and never
+enters `cost_usd`. Claude session logs carry no plan quota.
+
+## Store directory override
+
+`RAVDO_TELEMETRY_DIR` moves the bundled `jsonl` project store from `telemetry/` to that
+directory, for tests and CI; a relative value is relative to the project root. It does not
+affect other store adapters or the user store, and `telemetry conformance` ignores it. The
+harvest import still reads each checkout's own `telemetry/`.
+
+## Known limitations
+
+- Timings in a worktree removed before a harvest are lost. `worker finish` and `worker close`
+  harvest first.
+- A worktree on a non-task branch, or with a detached HEAD that `worker launch` did not record, is
+  not read. A sandboxed worker's session whose worktree is gone before a harvest is lost.
+- A timing whose job name contains `/`, `\`, `~` or `@` is not imported.
+- `--since` leaves out attempts with no start time, which includes coordinator slices.
+- Timings have no role, so `--role` does not filter the `timing` section.
+- A peak quota row covers every window of that length in the selection; it does not list each
+  window on its own. A session that starts before `--since` is left out whole.
+
+## Outcomes
+
+`telemetry outcome <ID> <signal> <value>` records one coordinator signal: `check_full`,
+`accepted`, `regression`, `handoff_complete` and `human_intervention` take true or false,
+`corrections` a whole number, `escalated_to` a model label and `merged` a commit id (7 to 40
+hex digits). Optional flags: `--attempt N` (the nth attempt at the task), `--note TEXT` (up to
+200 characters, no `/`, `\`, `~` or `@`) and `--jobs a,b` (failed check job names, only with
+`check_full false`). Each record has id `<ID>:<signal>`, so the latest per task and signal wins,
+and a `source`: `coordinator` for these, `auto` for derived ones (older stores say `manual` and
+`git`, read as the same two).
+
+Every harvest, `<ID>` or `--all`, derives outcomes from the base branch for every task with a
+stored or harvested attempt or a stored outcome (and for `<ID>` itself), whether or not its
+sessions still exist. So the harvest that `worker finish` and `worker close` run also updates an
+older task when a fix for it has reached the base branch. The ID limits only which sessions are
+recorded as attempts. `accepted`
+is true once a merge or done subject names the task (`[telemetry] merge_subject`,
+`done_subject`). The first first-parent merge subject naming it gives `merged` (its commit id),
+`merge_subsystems` (subsystem labels) and `merge_hotspots` (hotspot count, both against the
+merge's first parent), `post_merge_fixes` (later commits whose subject names the task and
+matches `[telemetry] fix_subject`, default `\bfix(e[sd]|up)?\b`) and `regression` (fixes above
+0). An unmerged task gets none of these. Derived records hold commit ids, counts and labels,
+never paths, and never replace a coordinator record; an unchanged value is not rewritten.
+
 ## Conformance
 
 Run `.ravdo/ravdo telemetry conformance [name|path]`. Omit the argument to test the selected
@@ -81,7 +176,9 @@ A slice done inline on the main branch has no worker session to harvest. Record 
 `.ravdo/ravdo telemetry coordinator <ID> [--seconds N]`: one attempt `coordinator:<ID>` with
 `provider` and `source` `coordinator`, the task's category and size, no tokens, and the duration
 if given; plus `accepted = true` with source `coordinator` unless an `accepted` outcome already
-exists (a hand-set or git-derived one is kept). Run it again to update the duration. `report`
+exists (a hand-set or derived one is kept). Run it again to update the duration. Marking a task
+Done (`backlog task edit <ID> -s Done`) with no telemetry attempt on record prints this command as a
+reminder; the edit still succeeds. A slice already recorded this way stays quiet. `report`
 lists it under provider `coordinator`. `telemetry suggest` excludes every record whose `source`
 is `coordinator`, so no model pick is learned from slices where no worker ran; the other
 outcomes (`corrections`, `check_full`) still go through `telemetry outcome`.

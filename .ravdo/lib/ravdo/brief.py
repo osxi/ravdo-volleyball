@@ -33,6 +33,45 @@ def sections(text: str) -> dict[str, str]:
     return {k: "\n".join(v).strip() for k, v in found.items()}
 
 
+HANDOFF_HEADINGS = (
+    "Changes (files)",
+    "Verification",
+    "Not verified",
+    "Deviations",
+    "Follow-ups",
+    "CDR candidates",
+    "CIR draft",
+    "Fresh-start reachability",
+    "Commit",
+)
+
+
+def handoff_section(text: str, name: str) -> str | None:
+    """Body of the handoff section `name`, up to the next template heading (None if absent).
+
+    Unlike `sections`, a nested `##` heading that is not a handoff template heading (a CIR
+    draft's own `## Implementation notes`) stays inside the section. Shared by the record and
+    follow-up commands that read a handoff.
+    """
+    body: list[str] | None = None
+    fenced = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            heading = line[3:].strip()
+            if body is not None and heading in HANDOFF_HEADINGS:
+                break
+            if body is None and heading == name:
+                body = []
+                continue
+        if body is not None:
+            body.append(line)
+    if body is None:
+        return None
+    return "\n".join(body).strip() or None
+
+
 def check_line(verification: str) -> str:
     """The line reporting the check result; the whole section when none matches."""
     hits = [ln.strip() for ln in verification.splitlines() if CHECK_LINE.search(ln)]

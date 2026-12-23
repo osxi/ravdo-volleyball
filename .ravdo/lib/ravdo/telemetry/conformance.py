@@ -1,8 +1,10 @@
 """Reusable telemetry load/append suite, through the normal selected host path."""
 
 import json
+import os
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from .. import adapter_conformance, config
 from . import store
@@ -73,7 +75,11 @@ def run(spec: str, cfg: config.Config | None = None) -> list[tuple[str, bool, st
     selected = store.resolve(
         config.Config(cfg.root, config.merge(cfg.data, {"telemetry": {"store": spec}}))
     )
-    with tempfile.TemporaryDirectory(prefix="ravdo-telemetry-conformance-") as tmp:
+    with (
+        tempfile.TemporaryDirectory(prefix="ravdo-telemetry-conformance-") as tmp,
+        mock.patch.dict(os.environ),
+    ):
+        os.environ.pop(store.OVERRIDE, None)  # the suite stays in its scratch project
         root = Path(tmp).resolve()
         # Explicit executable selection exercises the wire path, even for bundled JSONL.
         (root / "ravdo.toml").write_text(

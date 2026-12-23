@@ -10,7 +10,7 @@ store="$RAVDO_ROOT/.shell-board.json"
 lock="$RAVDO_ROOT/.shell-board.lock"
 
 fail() {
-  jq -n --arg e "$1" '{error: $e}'
+  jq -n --arg e "$1" --arg c "${2:-}" '{error: $e} + (if $c == "" then {} else {code: $c} end)'
   exit 1
 }
 
@@ -50,6 +50,8 @@ case "$verb" in
     echo '{"created": []}' ;;
   create)
     payload=$(cat)
+    printf '%s' "$payload" | jq -e 'type == "object"' > /dev/null 2>&1 ||
+      fail "stdin must be one JSON object" invalid-input
     prefix=$(jq -r '.project.prefix | ascii_upcase' "$RAVDO_CONFIG")
     locked
     [ -f "$store" ] || echo '[]' > "$store"

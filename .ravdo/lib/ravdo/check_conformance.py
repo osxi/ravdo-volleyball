@@ -70,7 +70,7 @@ def checks(s: Suite) -> None:
         deadline = time.monotonic() + 5
         while alive(child) and time.monotonic() < deadline:
             time.sleep(0.1)
-        assert not alive(child), "the job's child outlived its timeout"
+        assert not alive(child), "the job's child outlived its timeout (or no /proc or ps to tell)"
 
     def timeout_from_start():
         jobs = [spec("a", "sleep 0.7"), spec("b", "sleep 0.7")]
@@ -86,11 +86,10 @@ def checks(s: Suite) -> None:
 
 
 def alive(pid: int) -> bool:
-    try:
-        Path(f"/proc/{pid}").stat()
-        return True
-    except OSError:
-        return False
+    """Whether `pid` still runs: a zombie does not. True when no process list can tell, so that a
+    runner never passes on that."""
+    table = check_runner.processes()
+    return not table or (pid in table and not table[pid].state.startswith(("Z", "X")))
 
 
 def run(spec_value: str, cfg: config.Config | None = None) -> list[tuple[str, bool, str]]:

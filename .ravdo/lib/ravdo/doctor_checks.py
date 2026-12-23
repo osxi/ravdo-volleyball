@@ -7,25 +7,42 @@ Each function takes the config and doctor's `line(ok, text, required)` printer w
 
 import difflib
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import tomllib
 
-from . import adapter, board_backend, config, lock, presets, upgrade, versions
+from . import (
+    adapter,
+    board_backend,
+    config,
+    lock,
+    presets,
+    upgrade,
+    versions,
+    worker_sandbox,
+    worker_state,
+)
 
 TAG_TIMEOUT = 10  # seconds for the remote tag listing; doctor must not hang offline
 OPTIONAL_TOOLS = ("herdr", "claude", "codex")
 # Keys the code reads with its own default, so config.DEFAULTS does not list them (adding them
 # there would change the config shape and need a migration).
 OPTIONAL_KEYS = (
+    "project.changelog",
+    "check.changelog_guard",
     "worker.launcher",
     "worker.monitor",
     "worker.notifier",
+    "worker.sandbox",
+    "worker.sandbox_write",
     "release.adapter",
     "telemetry.store",
     "telemetry.branch_regex",
     "telemetry.merge_subject",
     "telemetry.done_subject",
+    "telemetry.fix_subject",
 )
 # Tables whose keys the project chooses (on top of the empty tables in config.DEFAULTS).
 OPEN_TABLES = ("commands", "board.cli", "models.tiers", "worker.approvals")
@@ -35,6 +52,10 @@ def integrity_lines(cfg: config.Config, line) -> None:
     """Managed files (everything under .ravdo/) against the hashes in .ravdo/lock.json."""
     if cfg.is_self:
         return
+    restore = upgrade.unfinished_upgrade(cfg.root)
+    if restore:
+        line(False, f"{upgrade.STOPPED}; restore it (this removes files created since) with:")
+        print(f"fix:    {restore}")
     if not (cfg.root / lock.PATH).is_file():
         print(f"info    no {lock.PATH}; managed files not verified")
         return
@@ -104,6 +125,80 @@ def config_key_lines(cfg: config.Config, line) -> None:
         line(False, note)
     if not found:
         line(True, f"{config.CONFIG_NAME} keys are all known")
+
+
+def command_tool(command: str) -> str | None:
+    """Find the leading tool through simple assignments, with or without `env`."""
+    words = command.split()
+    if not words:
+        return None
+    first = words[0]
+    assignment = r"[A-Za-z_][A-Za-z_0-9]*="
+    if first != "env" and not re.match(assignment, first):
+        return first
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return first  # Keep malformed shell text from crashing doctor.
+    for word in words[1:] if first == "env" else words:
+        if first == "env" and word.startswith("-"):
+            return first  # Options need their own parsing; only assignments are unwrapped.
+        if not ("=" in word if first == "env" else re.match(assignment, word)):
+            return word
+    return first if first == "env" else None  # Bare assignments alone have no tool.
+
+
+GODOT_TOOL = ".ravdo/presets/godot/godot-tool"
+
+
+def godot_lines(cfg: config.Config, line) -> None:
+    """Godot tests need the project's GdUnit4 addon; the preset's wrapper words the finding."""
+    tests = (cfg.get("commands", "test"), cfg.get("commands", "test_full"))
+    if not any(f"{GODOT_TOOL} test" in str(cmd) for cmd in tests):
+        return
+    if not (cfg.root / GODOT_TOOL).is_file():
+        return
+    done = subprocess.run(
+        ["sh", GODOT_TOOL, "doctor"], cwd=cfg.root, capture_output=True, text=True, check=False
+    )
+    if done.returncode == 1:
+        line(False, done.stderr.strip().removeprefix("godot-tool: "), required=False)
+
+
+RAILS_TOOL = ".ravdo/presets/rails/rails-tool"
+
+
+def rails_lines(cfg: config.Config, line) -> None:
+    """Without test_full, --full runs the fast test, which leaves out rspec system specs; the
+    preset's wrapper detects rspec and words the finding."""
+    if cfg.get("commands", "test_full"):
+        return
+    test = str(cfg.get("commands", "test"))
+    if not re.search(rf"{re.escape(RAILS_TOOL)} test(?![\w-])", test):
+        return
+    if not (cfg.root / RAILS_TOOL).is_file():
+        return
+    done = subprocess.run(
+        ["sh", RAILS_TOOL, "doctor"], cwd=cfg.root, capture_output=True, text=True, check=False
+    )
+    if done.returncode == 1:
+        line(False, done.stderr.strip(), required=False)
+
+
+def sandbox_lines(cfg: config.Config, line) -> None:
+    """Run bubblewrap once. Not a doctor failure: a launch refuses by itself, and a machine that
+    launches no workers (CI) needs none of it."""
+    if "claude" not in cfg.get("project", "agents", default=[]):
+        return
+    try:
+        if worker_sandbox.mode(cfg) == "off":
+            print('info    worker sandbox: off ([worker] sandbox = "off")')
+            return
+        reason = worker_sandbox.unavailable()
+    except (worker_state.Refused, OSError) as err:
+        line(False, str(err))
+        return
+    line(reason is None, reason or "worker sandbox: bubblewrap runs and holds", required=False)
 
 
 def tool_lines(cfg: config.Config) -> None:

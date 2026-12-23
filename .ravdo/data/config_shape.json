@@ -8,8 +8,11 @@
     "check.extra",
     "check.jobs",
     "check.runner",
+    "check.suite_limit",
+    "check.time_budget",
     "check.timeout",
     "commands.format",
+    "commands.format_check",
     "commands.lint",
     "commands.override",
     "commands.run",
@@ -55,10 +58,12 @@
     "ravdo.mode",
     "ravdo.protocol",
     "records.store",
+    "spelling.exclude",
     "spelling.scan_dirs",
+    "spelling.words",
     "telemetry.base_branch",
     "telemetry.share",
     "telemetry.subsystems"
   ],
-  "version": "0.2.0"
+  "version": "0.4.0"
 }

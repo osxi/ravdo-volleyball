@@ -30,6 +30,8 @@ worker prerequisites; read worker reference docs only when the task needs them.
 
 Rules:
 - The task is the contract. Stay inside its scope; write follow-ups instead of widening it.
+- An edge case is a line under `## Known limitations` in the owning doc (add the section if
+  missing), not a task. A follow-up is only for real user impact or the security boundary.
 - Decide choices inside the scope yourself and record them under Deviations in the handoff. Do
   not ask questions: the human answered them before launch. For a decision outside the scope,
   record it under Deviations, take the safest choice inside the scope and continue.
@@ -43,17 +45,19 @@ Rules:
   on time budgets, hand off and say so: the coordinator's full check is the gate.
 - Do not edit the task file (notes, criteria, status): the coordinator owns it during the slice.
   Put notes and criteria results in the handoff.
-- Commit on this branch with a clear message. Do not push, add remotes, merge to the main
+- Commit on this branch with a clear message, staging files by path (never `git add -A`). Do not push, add remotes, merge to the main
   branch, or mark the task Done. Codex workers also never rebase, merge or amend (the git
-  directory is read-only in their sandbox): the coordinator refreshes a stale branch.
+  directory is read-only in their sandbox): the coordinator refreshes a stale branch. A Codex
+  worker does not commit either: it leaves its changes uncommitted, and the coordinator reads
+  the diff and commits.
 - Synthetic data only; no secrets, emails, names or home paths in files.
 - Stop only for a human-owned decision that blocks all progress, and say so in the handoff.
 
 Handoff: write {handoff} (it lives in the gitignored reports/ directory, which is always writable
 and keeps "worktree clean" a reliable done-signal). It holds: changes (files), real verification
 results (the exact check line), not verified, deviations, follow-ups each with a one-line
-acceptance criterion, a CIR draft for the slice, and whether a user can reach the work from a
-fresh start. Include a CDR candidates section (or "None"): choice, rationale, alternatives,
+acceptance criterion and `why: user` or `why: security`, a CIR draft or `Not needed.`, and whether
+a user can reach the work from a fresh start. Include a CDR candidates section (or "None"): choice, rationale, alternatives,
 consequences, evidence and affected task. Candidates await coordinator review and human
 acceptance through .ravdo/docs/process/decisions.md.
 
@@ -83,6 +87,8 @@ line and end the file with exactly one HANDOFF COMPLETE after the final commit.
   [questions are asked up front](delegation.md#questions-are-asked-up-front).
 - A Codex worker gets the same text plus the extras in `delegation.md`. Count it against
   `policy.max_codex`.
-- With Herdr the message is sent into the worker's pane; without it, paste it into the worker's
-  terminal. The contract is identical in both paths.
+- A worker in ravdo's OS sandbox gets extra lines: HEAD is detached on purpose, there is no network, and
+  the task text is in `reports/`. See [worker sandbox](worker-sandbox.md).
+- `worker launch` sends the message, into a Herdr pane or to a background process. A worker whose
+  process ends with its turn gets one extra line: finish everything, the handoff included, first.
 - If a worker hits a usage limit, apply the provider rules in `delegation.md`: wait and resume.

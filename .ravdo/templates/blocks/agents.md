@@ -6,7 +6,9 @@ Everything runs through `.ravdo/ravdo` (project settings: `ravdo.toml`).
 ### Before you start
 - `.ravdo/ravdo doctor`. Pick work from the board: `.ravdo/ravdo ready`, then read the task
   (`.ravdo/ravdo backlog task {{prefix}}-N --plain`). **The task is the contract**: objective, scope,
-  acceptance criteria, plan. Stay inside it; create follow-up tasks for anything else.
+  acceptance criteria, plan. Stay inside it; other work waits for its own task.
+- An edge case is a line under `## Known limitations` in the owning doc (add the section if
+  missing), not a task. File a task only for real user impact or the security boundary.
 - Read the decision records the task references (`docs/records/README.md`). Never silently
   contradict an accepted ADR/CDR: propose a superseding one instead.
 - `lane-human` tasks are reserved for the human. Never claim them.
@@ -22,14 +24,14 @@ Everything runs through `.ravdo/ravdo` (project settings: `ravdo.toml`).
 ### Finishing
 - `.ravdo/ravdo format`, then `.ravdo/ravdo check --jobs 4` (must exit zero; `All checks passed.`
   means no jobs were skipped; otherwise the result line names jobs not configured);
-  workers share one machine, so `--jobs N` caps how many check jobs run at once (default: all at
-  once). `test --jobs N` hands the cap to the test command as the env var `RAVDO_JOBS`. The
+  format and lint run first; workers share one machine, so concurrent checks split its CPUs and
+  `--jobs N` caps how many jobs run at once. The test command reads either as `RAVDO_JOBS`. The
   coordinator runs `.ravdo/ravdo check --full` before every merge to main.
 - Read the result line before committing: never chain `check ... | tail && git commit`.
 - Small commits with meaningful messages. Workers never push, add remotes or publish; the
   coordinator pushes according to `ravdo.toml [policy]`.
-- Write a CIR for a meaningful completed slice: `.ravdo/ravdo records new cir "Title"` (workers put
-  the CIR *draft* in the handoff file instead; the coordinator commits it).
+- Write a CIR only when `.ravdo/docs/process/records.md` calls for one; otherwise the task's Final
+  Summary is enough (workers answer under `## CIR draft` in the handoff).
 - Say whether a user can reach your work from a fresh start in normal use; if not, why, and the
   follow-up that makes it reachable.
 - Update the task: check off acceptance criteria and add notes; the coordinator marks it Done.

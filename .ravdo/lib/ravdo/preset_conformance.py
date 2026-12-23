@@ -5,6 +5,7 @@ with synthetic answers, through the code init uses (presets.describe, install.co
 init.apply_blocks). Executable adapters also get the shared ADR-0007 checks around these.
 """
 
+import re
 import sys
 import tempfile
 import tomllib
@@ -27,6 +28,7 @@ BASE_BRANCH = "main"
 PROJECT_AGENTS = "# AGENTS.md\n\nSynthetic rules that belong to the project.\n"
 PROJECT_FILES = {"README.md": "# Synthetic project\n", "docs/notes.md": "Synthetic notes.\n"}
 COMMAND = "a command must be"  # the wording presets.problems uses for a bad command value
+HELPER = re.compile(r"\.ravdo/presets/([\w.-]+/[\w.-]+)")  # a helper a command calls (presets.md)
 USAGE = "usage: ravdo preset conformance [name|path]"
 
 
@@ -55,9 +57,25 @@ def dotted(paths) -> str:
     return ", ".join(sorted(".".join(p) for p in paths))
 
 
-def checks(s: adapter_conformance.Suite, raw, load, root: Path) -> None:
+def helpers(data: dict) -> list[tuple[str, str]]:
+    """(path as the command spells it, <name>/<tool>) for each helper the commands call."""
+    found = []
+    for table in presets.COMMAND_TABLES:
+        node = data
+        for part in table.split("."):
+            node = node.get(part) if isinstance(node, dict) else None
+        for command in (node or {}).values() if isinstance(node, dict) else ():
+            if isinstance(command, str):
+                found += [(m.group(0), m.group(1)) for m in HELPER.finditer(command)]
+    return found
+
+
+def checks(
+    s: adapter_conformance.Suite, raw, load, root: Path, homes: tuple[Path, ...] = ()
+) -> None:
     """`raw()` is the preset content as described ({preset: meta, **tables}); `load()` is the
-    host's validated Preset; `root` is the scratch project describe runs in."""
+    host's validated Preset; `root` is the scratch project describe runs in; `homes` are
+    directories beside the preset that may hold its helper files (the bundled one always does)."""
     got: dict = {}
 
     def content() -> dict:
@@ -88,6 +106,11 @@ def checks(s: adapter_conformance.Suite, raw, load, root: Path) -> None:
     def command_values():
         bad = [p for p in presets.problems(content()) if COMMAND in p]
         assert not bad, "; ".join(bad)
+
+    def helper_files():
+        bases = (presets.PRESET_DIR, *homes)
+        gone = [p for p, rel in helpers(content()) if not any((b / rel).is_file() for b in bases)]
+        assert not gone, f"helper file missing: {', '.join(sorted(set(gone)))}"
 
     def host_loads():
         return preset().name
@@ -140,6 +163,7 @@ def checks(s: adapter_conformance.Suite, raw, load, root: Path) -> None:
         ("describe changes nothing", described),
         ("known keys", known_keys),
         ("command values", command_values),
+        ("helper files", helper_files),
         ("init loads it", host_loads),
         ("merge order", merge_order),
         ("project-file ownership", ownership),
@@ -161,6 +185,7 @@ def run(ref: str, cfg: config.Config | None = None) -> list[tuple[str, bool, str
                 lambda: presets.read(choice.file, ref),
                 lambda: presets.load(str(choice.file), root),
                 root,
+                (choice.file.parent,),
             )
             return suite.results
         data = config.merge(config.DEFAULTS, {"project": {"name": "conformance", "prefix": "CF"}})
@@ -176,7 +201,9 @@ def run(ref: str, cfg: config.Config | None = None) -> list[tuple[str, bool, str
             return {"preset": out["preset"], **out["config"]}
 
         adapter_conformance.first(suite)
-        checks(suite, raw, lambda: presets.describe(scoped, choice.name), root)
+        checks(
+            suite, raw, lambda: presets.describe(scoped, choice.name), root, (found.path.parent,)
+        )
         adapter_conformance.last(suite)
         return suite.results
 
@@ -185,11 +212,18 @@ def main(cfg: config.Config, args: list[str]) -> int:
     if args[:1] != ["conformance"] or len(args) > 2:
         print(USAGE, file=sys.stderr)
         return 2
-    ref = args[1] if len(args) == 2 else (presets.selected(cfg) or "generic")
+    recorded = presets.selected(cfg) if len(args) == 1 else None
+    ref = args[1] if len(args) == 2 else (recorded or "generic")
     try:
         results = run(ref, cfg)
     except presets.PresetError as err:
         print(f"ravdo: {err}", file=sys.stderr)
+        if recorded:
+            print(
+                "ravdo: init records only the preset name. If it was selected by path, "
+                "pass its path: ravdo preset conformance <path>",
+                file=sys.stderr,
+            )
         return 1
     print(f"preset {ref}")
     for name, ok, detail in results:

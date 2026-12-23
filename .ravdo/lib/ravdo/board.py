@@ -1,7 +1,8 @@
 """Ready list, gates and board checks, computed on the normalized task shape (ADR-0006).
 
 Tasks come from the configured board backend (board_backend.py).
-Usage: ravdo ready [--lane X] [--brief].
+Usage: ravdo ready [--lane X] [--brief] [--warnings].
+The backend's advisory warnings print as one count line; --warnings prints each one.
 Exits 1 on a duplicate roadmap id (archived tasks included), an open task without criteria, a task
 without a milestone the backend knows, or a problem the backend's validate reports.
 """
@@ -26,19 +27,29 @@ def milestones(root: Path) -> set[str]:
     return {m["id"] for m in board_backend.for_root(root).call("milestones")["milestones"]}
 
 
-def validate(root: Path) -> list[str]:
+def validate(root: Path, *, list_warnings: bool = False) -> list[str]:
     """Problems only the backend can see (files it cannot read, states it cannot map)."""
     found = board_backend.for_root(root).call("validate")
-    _warnings(found)
+    _warnings(found, list_warnings)
     return found["problems"]
 
 
-def _warnings(found: dict) -> None:
-    for warning in found.get("warnings", []):
-        print(f"board warning: {warning}", file=sys.stderr)
+def _warnings(found: dict, list_warnings: bool) -> None:
+    """The backend's advisory warnings: how many there are, or each one when listed."""
+    warnings = list(found.get("warnings", []))
+    if list_warnings:
+        for warning in warnings:
+            print(f"board warning: {warning}", file=sys.stderr)
+    elif warnings:
+        print(
+            f"board warnings: {len(warnings)} advisory (list them: .ravdo/ravdo ready --warnings)",
+            file=sys.stderr,
+        )
 
 
-def snapshot(root: Path) -> tuple[dict[str, dict], set[str], list[str]]:
+def snapshot(
+    root: Path, *, list_warnings: bool = False
+) -> tuple[dict[str, dict], set[str], list[str]]:
     """Tasks, milestone ids and backend problems in one backend call
     (one process for a subprocess backend).
 
@@ -47,11 +58,12 @@ def snapshot(root: Path) -> tuple[dict[str, dict], set[str], list[str]]:
     backend = board_backend.for_root(root)
     try:
         found = backend.call("snapshot")
-        _warnings(found)
         tasks = {t["id"].upper(): t for t in found["tasks"]}
-        return tasks, {m["id"] for m in found["milestones"]}, found["problems"]
+        result = tasks, {m["id"] for m in found["milestones"]}, found["problems"]
+        _warnings(found, list_warnings)
+        return result
     except (board_backend.BackendError, KeyError, TypeError):
-        return load(root), milestones(root), validate(root)
+        return load(root), milestones(root), validate(root, list_warnings=list_warnings)
 
 
 DECISION = "needs-decision"  # waits on the human; listed apart from ready work
@@ -149,7 +161,7 @@ def ready(tasks: dict[str, dict], lane: str | None = None) -> list[dict]:
 
 def main(argv: list[str], root: Path, label: str = DEBT, threshold: int = GATE_DEBT) -> int:
     lane = argv[argv.index("--lane") + 1] if "--lane" in argv else None
-    everything, known, backend_problems = snapshot(root)
+    everything, known, backend_problems = snapshot(root, list_warnings="--warnings" in argv)
     tasks = {k: t for k, t in everything.items() if not t.get("archived")}
     rows = ready(tasks, lane)
     if "--brief" in argv:

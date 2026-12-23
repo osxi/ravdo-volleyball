@@ -1,0 +1,25 @@
+# Format and authoring notes: .ravdo/docs/process/presets.md
+# Commands go through a small wrapper (.ravdo/presets/node/node-tool); see its header for how it
+# reads package.json scripts, picks npm, pnpm, yarn or bun from the lockfile and skips tools the
+# project does not configure.
+
+[preset]
+name = "node"
+description = "Node/TypeScript projects: package.json scripts, eslint, vitest or jest, npm/pnpm/yarn/bun."
+project_rules = """\
+- Put test, lint and format commands in package.json scripts; ravdo runs those first.
+- Install dependencies with the package manager the lockfile names, and commit the lockfile.
+- Keep modules free of side effects at import time, so tests load them without setup.
+- Prefer strict TypeScript settings; fix type errors instead of widening types to any."""
+
+[commands]
+setup = "sh .ravdo/presets/node/node-tool setup"
+format = "sh .ravdo/presets/node/node-tool format"
+format_check = "sh .ravdo/presets/node/node-tool format-check"
+lint = "sh .ravdo/presets/node/node-tool lint"
+test = "sh .ravdo/presets/node/node-tool test"
+licenses = "sh .ravdo/presets/node/node-tool licenses" # runs only with [licensing] check = true
+
+[board.roadmap_categories]
+EN = "engineering"
+DOC = "documentation"

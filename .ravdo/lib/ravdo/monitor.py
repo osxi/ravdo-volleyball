@@ -2,9 +2,8 @@
 
 from pathlib import Path
 
-from . import adapter, plugins
+from . import adapter, launcher, plugins
 
-DEFAULT = "herdr"
 TIMEOUT = 20
 VERBS = ("capabilities", "status")
 STATUSES = ("working", "idle", "done", "blocked", "gone")
@@ -29,11 +28,16 @@ class Monitor(adapter.Adapter):
             path,
             required=VERBS,
             results={"status": {"status": str}},
+            extra={"statuses": list},
             timeout=TIMEOUT,
         )
         self.in_process = in_process
 
     def exchange(self, verb, args, payload):
+        if self.in_process and self.name == launcher.HEADLESS:
+            from . import monitor_headless
+
+            return monitor_headless.handle(self.cfg, verb, args, payload or {})
         if self.in_process:
             from . import monitor_herdr
 
@@ -54,8 +58,20 @@ class Monitor(adapter.Adapter):
         return out
 
 
-def resolve(cfg):
-    value = cfg.get("worker", "monitor", default=DEFAULT)
+def choice(cfg, wt=None):
+    """The project's monitor; without one, the bundled one that matches the launcher.
+
+    A bring-your-own launcher without a monitor gets Herdr's, as before there were two.
+    """
+    value = cfg.get("worker", "monitor")
+    if value is not None:
+        return value
+    picked, _ = launcher.choice(cfg, wt)
+    return launcher.HEADLESS if picked == launcher.HEADLESS else launcher.HERDR
+
+
+def resolve(cfg, wt=None):
+    value = choice(cfg, wt)
     if not isinstance(value, str) or not value:
         raise adapter.AdapterError(
             "worker monitor must be an adapter name or executable path", "monitor"
@@ -65,5 +81,5 @@ def resolve(cfg):
         cfg,
         name,
         path,
-        in_process=value == DEFAULT and path == plugins.BUNDLED / "ravdo-monitor-herdr",
+        in_process=value in launcher.BUNDLED and path == plugins.BUNDLED / f"ravdo-monitor-{value}",
     )

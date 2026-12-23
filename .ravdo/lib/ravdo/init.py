@@ -6,7 +6,7 @@ Self mode serves the ravdo repo itself; install.py installs into any other direc
 import sys
 from pathlib import Path
 
-from . import blocks, board_backend, config, records
+from . import blocks, board_backend, config, gitattributes, presets, records
 
 FRAMEWORK = Path(__file__).resolve().parents[2]  # framework/ (or .ravdo/ resolved)
 REPO = FRAMEWORK.parent  # the ravdo repo, which holds scaffold/ (absent in installed projects)
@@ -19,6 +19,9 @@ AGENT_FILES = {
     "codex": ("worker/codex-worker.rules",),
 }
 
+# The block files that are read as UTF-8 text (.gitattributes is handled as bytes).
+TEXT_BLOCK_FILES = ("AGENTS.md", "CLAUDE.md", ".gitignore")
+
 
 def agent_files(agents: list[str]) -> set[str]:
     """The agent-specific files a project set up for `agents` has (entry files and worker files)."""
@@ -30,6 +33,38 @@ def skipped_framework_files(agents: list[str]) -> set[str]:
     wanted = agent_files(agents)
     every = agent_files(list(AGENT_FILES))
     return {rel for rel in every - wanted if rel.startswith("worker/")}
+
+
+def block_problem(root: Path, names: tuple[str, ...] | list[str] = TEXT_BLOCK_FILES) -> str:
+    """Why the text blocks cannot be written: unreadable or non-UTF-8 paths, or "".
+    init and upgrade ask before their first write."""
+    bad, unreadable = [], []
+    for name in names:
+        path = root / name
+        try:
+            path.read_bytes().decode("utf-8")
+        except FileNotFoundError:
+            continue  # a missing block file will be created
+        except OSError:
+            unreadable.append(name)
+        except UnicodeDecodeError:
+            bad.append(name)
+    problems = []
+    if unreadable:
+        problems.append(
+            f"cannot read: {', '.join(unreadable)}; make each path a readable file and run again"
+        )
+    if bad:
+        problems.append(f"not UTF-8: {', '.join(bad)}; save as UTF-8 and run again")
+    if not problems:
+        return ""
+    return f"{'; '.join(problems)} (nothing was written)"
+
+
+def init_block_files(agents: list[str]) -> list[str]:
+    """The block files apply_blocks reads: CLAUDE.md only when `agents` includes claude."""
+    wanted = agent_files(agents)
+    return [name for name in TEXT_BLOCK_FILES if name != "CLAUDE.md" or name in wanted]
 
 
 def version() -> str:
@@ -48,8 +83,8 @@ def apply_blocks(root: Path, cfg: config.Config, rules: str = "") -> list[str]:
     """Write or refresh the managed blocks. Returns the files that changed.
 
     `rules` (a preset's project rules) go into a new AGENTS.md only; an existing one is the
-    project's. CLAUDE.md is written only when [project] agents includes claude; an existing one
-    for a project that dropped claude is left as it is."""
+    project's. CLAUDE.md is written only when [project] agents includes claude and it is not the
+    same file as AGENTS.md; an existing one for a project that dropped claude is left as it is."""
     values = {
         "version": version(),
         "prefix": cfg.prefix,
@@ -69,15 +104,26 @@ def apply_blocks(root: Path, cfg: config.Config, rules: str = "") -> list[str]:
             fh.write(scaffold("AGENTS.project.md"))
             if rules.strip():
                 fh.write(f"\n{rules.strip()}\n")
-    if "CLAUDE.md" in agent_files(cfg.get("project", "agents")) and blocks.upsert(
-        root / "CLAUDE.md",
-        blocks.MD,
-        blocks.render(template("claude.md"), **values),
-        "# CLAUDE.md\n\n",
+    claude = root / "CLAUDE.md"
+    if (
+        "CLAUDE.md" in agent_files(cfg.get("project", "agents"))
+        and not (claude.exists() and claude.samefile(agents))
+        and blocks.upsert(
+            claude,
+            blocks.MD,
+            blocks.render(template("claude.md"), **values),
+            "# CLAUDE.md\n\n",
+        )
     ):
         changed.append("CLAUDE.md")
-    if blocks.upsert(root / ".gitignore", blocks.HASH, template("gitignore.txt")):
+    ignores = template("gitignore.txt")
+    if presets.selected(cfg) == "godot":
+        ignores += "/.godot/\n"
+    if blocks.upsert(root / ".gitignore", blocks.HASH, ignores):
         changed.append(".gitignore")
+    changelog = cfg.get("project", "changelog", default=gitattributes.DEFAULT)
+    if gitattributes.apply(root, changelog):
+        changed.append(gitattributes.FILE)
     return changed
 
 
@@ -120,10 +166,14 @@ def init_self(root: Path) -> int:
             f'ravdo: write {config.CONFIG_NAME} with [ravdo] mode = "self" first', file=sys.stderr
         )
         return 1
+    cfg = config.load(root)
+    problem = block_problem(root, init_block_files(cfg.get("project", "agents")))
+    if problem:
+        print(f"ravdo: {problem}", file=sys.stderr)
+        return 1
     link = root / ".ravdo"
     if not link.is_symlink() and not link.exists():
         link.symlink_to("framework")
-    cfg = config.load(root)
     if not cfg.is_self:
         print('ravdo: ravdo.toml needs [ravdo] mode = "self" for init --self', file=sys.stderr)
         return 1

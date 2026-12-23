@@ -8,7 +8,9 @@ conflicts inside a worker's branch.
 ## Order
 
 1. Untrack anything a worker force-added under `reports/` (`git rm --cached`).
-2. Review the handoff, including [decision candidates](#decision-review).
+2. Review the handoff, including [decision candidates](#decision-review). A review edge case
+   becomes a line under `## Known limitations` in the owning doc (add the section if missing),
+   not a task. File a task only for real user impact or the security boundary.
 3. `git merge --no-ff feat/<branch>`.
 4. Before anything else run `git diff --name-only --diff-filter=U`; a conflict marker was once
    committed. Backlog-only conflicts keep main's side; resolve code conflicts in the
@@ -16,48 +18,80 @@ conflicts inside a worker's branch.
 5. `.ravdo/ravdo format`, then `.ravdo/ravdo check --full`. Read the result line; never chain
    `check | tail && git commit`.
 6. Record outcomes: `.ravdo/ravdo telemetry outcome <ID> <signal> <value>` for `check_full`,
-   `corrections`, `accepted` (`first_pass`, `after_rework` or `rejected`), `escalated_to`
-   (when you escalated) and `regression` (if a later slice finds one). A slice you did yourself
-   has no worker to harvest: run `.ravdo/ravdo telemetry coordinator <ID>` instead of step 11;
-   `telemetry suggest` leaves such slices out.
+   `corrections` (a count), `accepted` (true or false; first-pass means accepted with
+   `corrections` 0), `escalated_to`
+   (when you escalated), `regression` (if a later slice finds one), `handoff_complete` and
+   `human_intervention` (true or false); add `--jobs a,b` to a `check_full false`. Harvest
+   derives `merged`, post-merge fixes and the merge's shape from git and keeps yours. A slice
+   you did yourself has no worker to harvest: run `.ravdo/ravdo telemetry coordinator <ID>`
+   instead of step 11; `telemetry suggest` leaves such slices out.
 7. Confirm a user can reach the work from a fresh start before marking Done. If not, file a
-   follow-up and say so in the CIR.
-8. Check off the criteria and the Definition of Done items, set the Final Summary to the CIR link
-   (step 9), and mark the task Done.
-9. Write the CIR (`.ravdo/ravdo records new cir "Title"`) from the handoff's draft, the
-   integration notes, the model and effort, and what was not verified.
-10. File follow-ups, each with an acceptance criterion and a milestone (`-m m-N`). Apply
-    `gates.debt_label` when "Not verified" names something a human must judge.
+   follow-up and say so in the Final Summary.
+8. Check off the criteria and the Definition of Done items, write the Final Summary
+   ([records](records.md): what shipped, merge commit, how checked, not verified), and mark the
+   task Done.
+9. Only when [records](records.md) calls for a CIR: `.ravdo/ravdo records new cir "Title"
+   --from-handoff <handoff>`, add the integration notes, and link it in the Final Summary.
+10. File follow-ups only for real user impact or the security boundary (step 2), each with an
+    acceptance criterion and a milestone (`-m m-N`):
+    `.ravdo/ravdo followups <handoff> [--dry-run]` files the handoff's bulleted Follow-ups and
+    refuses items lacking either, or `why: user` / `why: security`. Each task gets type `feature` (or the bullet's `type:`) and the
+    description "Follow-up from <task-id>.", read from the handoff's `# <task-id>: <title>`
+    heading; an unknown type or a heading without a task id files nothing. Apply `gates.debt_label` when "Not verified" names something a human must judge.
 11. Exit the worker (the agent writes its cost totals only on exit), then run
     `.ravdo/ravdo telemetry harvest <ID>`. Command-run data is lost with the worktree, so
     harvest first. With `[telemetry] share = auto`, `worker close`/`finish` then also run
-    `telemetry share`, copying the project's records to the user store.
+    `telemetry share`, copying the project's records to the user store. Both also copy the
+    worker's handoff to the main checkout's `reports/` before removing the worktree and print its
+    path; read the CIR draft and follow-ups from there.
 12. Close out: `.ravdo/ravdo worker close <ID>` (steps 11 and 12 in one command; it refuses an
     unmerged branch or a dirty worktree). Deleting the merged branch needs `--delete-branch`, which
-    only the human enables. Both commands then commit the board and records changes (only
-    `backlog/` and `docs/records/`); edits you make after them, such as the CIR and Done, you commit.
+    only the human enables. Both commands then commit the board and records changes (only the
+    paths the board and records adapters advertise, by default `backlog/` and `docs/records/`).
+    After you tick the criteria, mark Done and write any CIR, `.ravdo/ravdo worker commit <ID>`
+    commits those edits and fails, naming them, when anything else is left uncommitted.
 13. Push only per `policy.push_after_integrate` (default false: stop and let the human push).
-    When pushed, read the CI run for that commit before the next merge.
+    When pushed, follow [post-push CI](#post-push-ci) before the next merge.
+
+## Post-push CI
+
+After each push, read the newest hosted CI run for the pushed commit before the next merge.
+
+- **Failure:** fix it or revert the commit, then push the correction and read its run. Do not
+  merge on top of a red run.
+- **Canceled:** treat the run as superseded and read the newest run for the same commit or the
+  push that replaced it. A canceled run alone is not a pass and not a failure.
+- **Docs-only:** when the push touches only `backlog/` or docs paths, skip the wait.
+
+`worker finish` does this after its own push: it reads the run with `gh` and prints passed,
+failed (the command then fails), canceled, or "CI was not read" (no `gh`, not signed in, no run
+or still running at the deadline: never a pass). It skips the wait for a docs-only push.
 
 ## Scripted steps
 
 `.ravdo/ravdo worker finish <ID>` runs the mechanical steps once the handoff review is done
-(order 3–6 and 11–13 above): `merge --no-ff`, the unmerged-path check, `format`,
-`check --full`, the `check_full` outcome, agent exit, `telemetry harvest`, then removal of the
-worktree and the Herdr workspace (closed with `--group`), and one commit of the board and records
-changes; the merged branch is deleted only with `--delete-branch`. It harvests
-before removing the worktree, pushes only when `policy.push_after_integrate` is true, and stops
-at the first failure without cleaning up. A conflict leaves the merge for you to resolve; run
+(order 3–6 and 11–13 above). It first stops when the branch changes `.ravdo-changelog.json`,
+until you review that diff and pass `--changelog-reviewed`
+([delegation](delegation.md#integration)). Then come `merge --no-ff`, the unmerged-path check,
+`format`, `check --full`, the `check_full` outcome, agent exit, `telemetry harvest`, then removal
+of the worktree and the Herdr workspace (closed with `--group`), and one commit of the board and
+records changes; the merged branch is deleted only with `--delete-branch`. It harvests and keeps
+the handoff (copied to `reports/` in the main checkout, path printed) before removing the
+worktree, pushes only when `policy.push_after_integrate` is true, and stops at the first failure
+without cleaning up. A conflict leaves the merge for you to resolve; run
 the command again afterward. For a worker you merged by hand, `.ravdo/ravdo worker close <ID>`
-runs just the close-out half. It prints what remains: reachability, the CIR, follow-ups and Done.
-The Herdr calls it relies on (`agent exit`, `workspace list`, `workspace close <id> --group`) are
+runs just the close-out half. It prints what remains: reachability, any CIR, follow-ups and Done;
+`.ravdo/ravdo worker commit <ID>` then commits those board and records edits.
+The agent and its workspace are ended through the launcher's `stop` and `close` verbs
+([worker launchers](worker-launchers.md#optional-verbs)). The Herdr calls behind them (`agent exit`,
+`workspace list`, `workspace close <id> --group`) are
 listed in [delegation](delegation.md#launching-and-watching).
 
 ## Decision review
 
 Before accepting a worker's slice, review its handoff's **CDR candidates** section, including
 an explicit “None”. For each candidate, record a disposition and reason in the task's
-integration notes and the CIR's coordinator integration notes:
+integration notes (and in the CIR's, if one is written):
 
 1. **Promote** a consequential choice: draft a proposed ADR or CDR with
    `.ravdo/ravdo records new <adr|cdr> "Title"`, carry over rationale and evidence, and link

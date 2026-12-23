@@ -1,15 +1,15 @@
 """The questions `ravdo init` asks: stack detection, defaults, flags and prompts (RV-3).
 
 Every question has a flag. A flag skips its question; --yes or a missing TTY accepts the default
-for the rest without ever reading stdin.
+for the rest without ever reading stdin. --changelog is a flag with no question.
 """
 
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import board_backend
+from . import board_backend, gitattributes
 
 # (stack, marker files that must all exist), in priority order when a directory matches several.
 MARKERS = (
@@ -25,6 +25,7 @@ KINDS = ("game", "app", "cli", "library")
 AGENTS = ("claude", "codex")
 SPELLINGS = ("off", "en-US")
 LICENSES = ("open", "closed")
+ALLOWLIST = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"]
 YES = ("yes", "y", "true", "on")
 NO = ("no", "n", "false", "off")
 
@@ -44,6 +45,9 @@ class Answers:
     spelling: str
     license: str
     backend: str
+    license_check: bool = False
+    allowlist: list[str] = field(default_factory=lambda: list(ALLOWLIST))
+    changelog: str | None = None  # None: no flag, so ravdo.toml leaves the key out
 
 
 def detect_stack(root: Path) -> tuple[str, list[str]]:
@@ -95,6 +99,35 @@ def _push(value: str) -> bool:
     if value.lower() in NO:
         return False
     raise BadAnswer(f"push {value!r} must be yes or no")
+
+
+def _yes_no(label: str):
+    def parse(value: str) -> bool:
+        if value.lower() in YES:
+            return True
+        if value.lower() in NO:
+            return False
+        raise BadAnswer(f"{label} {value!r} must be yes or no")
+
+    return parse
+
+
+def _allowlist(value: str) -> list[str]:
+    known = {name.lower(): name for name in ALLOWLIST}
+    names = [known.get(n.strip().lower(), n.strip()) for n in value.split(",") if n.strip()]
+    if not names:
+        raise BadAnswer(f"allowlist {value!r} must be a comma list of license names")
+    return list(dict.fromkeys(names))
+
+
+def _changelog(value: str) -> str:
+    path = "" if value == "" else gitattributes.normalize(value)
+    # surrogates: bytes of an argument that is not UTF-8, which no file ravdo writes can hold
+    if path is None or any("\ud800" <= c <= "\udfff" for c in path):
+        raise BadAnswer(
+            f'changelog {value!r} must be a file path inside the project, or "" for none'
+        )
+    return path
 
 
 def collect(target: Path, args, backends: list[str], exists=lambda name: False) -> Answers:
@@ -150,5 +183,16 @@ def collect(target: Path, args, backends: list[str], exists=lambda name: False) 
         license=answer(
             args.license, "Licensing mode", "open", _choice("license", LICENSES), " (open/closed)"
         ),
+        license_check=answer(
+            args.license_check,
+            "Licensing check in `ravdo check`",
+            False,
+            _yes_no("license-check"),
+            " (yes/no)",
+        ),  # fmt: skip
+        allowlist=answer(
+            args.allowlist, "License allowlist", list(ALLOWLIST), _allowlist, " (comma list)"
+        ),
         backend=answer(args.board_backend, "Board backend", board_backend.DEFAULT, backend),
+        changelog=None if args.changelog is None else _changelog(args.changelog),
     )

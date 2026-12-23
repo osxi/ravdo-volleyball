@@ -26,6 +26,7 @@ from pathlib import Path
 
 from . import board_conformance, plugins
 
+STALE_LOCK_SECONDS = 60  # a lock dir older than this was left by a killed process
 PAYLOAD_VERBS = ("create", "records-sync", "init")
 METHODS = {  # verb -> Board method
     "list": "list_tasks",
@@ -40,7 +41,11 @@ METHODS = {  # verb -> Board method
 
 
 class Failure(Exception):
-    """A call the board refuses; its message reaches the user."""
+    """A call the board refuses; its message reaches the user. `code` is an optional error code."""
+
+    def __init__(self, message: str = "", code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 class Board:
@@ -57,7 +62,10 @@ class Board:
 
     @contextlib.contextmanager
     def lock(self, wait: float = 30):
-        """A cross-process lock for writes; creates must hold it from the id check to the write."""
+        """A cross-process lock for writes; creates must hold it from the id check to the write.
+
+        A lock dir older than STALE_LOCK_SECONDS (a killed holder) is reclaimed, so keep the
+        critical section well under that."""
         path = self.root / ".board.lock"
         deadline = time.monotonic() + wait
         while True:
@@ -65,13 +73,16 @@ class Board:
                 path.mkdir()
                 break
             except FileExistsError:
+                if reclaim_stale(path):
+                    continue
                 if time.monotonic() > deadline:
                     raise Failure("board lock is busy") from None
                 time.sleep(0.01)
         try:
             yield
         finally:
-            path.rmdir()
+            with contextlib.suppress(FileNotFoundError):
+                path.rmdir()
 
     def list_tasks(self, drafts: bool = False) -> list[dict]:
         raise NotImplementedError
@@ -148,10 +159,34 @@ class Board:
         return self.snapshot()
 
 
+def reclaim_stale(path: Path) -> bool:
+    """Remove a lock dir older than STALE_LOCK_SECONDS; True when it is gone."""
+    try:
+        age = time.time() - path.stat().st_mtime
+    except FileNotFoundError:
+        return True
+    if age < STALE_LOCK_SECONDS:
+        return False
+    with contextlib.suppress(FileNotFoundError):
+        path.rmdir()
+    return not path.exists()
+
+
 def need(args: list[str], count: int, usage: str) -> list[str]:
     if len(args) != count:
         raise Failure(f"usage: {usage}")
     return args
+
+
+def read_payload() -> dict:
+    """The JSON object on stdin; anything else is an invalid-input failure."""
+    try:
+        payload = json.loads(sys.stdin.read() or "{}")
+    except ValueError as err:
+        raise Failure(f"stdin is not valid JSON: {err}", "invalid-input") from None
+    if not isinstance(payload, dict):
+        raise Failure("stdin must be one JSON object", "invalid-input")
+    return payload
 
 
 def serve(board_class: type, argv: list[str] | None = None) -> None:
@@ -161,10 +196,10 @@ def serve(board_class: type, argv: list[str] | None = None) -> None:
         sys.exit(conformance(sys.argv[0]))
     verb, args = (argv[0], argv[1:]) if argv else ("", [])
     try:
-        payload = json.loads(sys.stdin.read() or "{}") if verb in PAYLOAD_VERBS else {}
+        payload = read_payload() if verb in PAYLOAD_VERBS else {}
         print(json.dumps(board_class().call(verb, args, payload)))
     except Failure as err:
-        print(json.dumps({"error": str(err)}))
+        print(json.dumps({"error": str(err), **({"code": err.code} if err.code else {})}))
         sys.exit(1)
     sys.exit(0)
 

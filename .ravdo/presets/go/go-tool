@@ -1,0 +1,19 @@
+#!/bin/sh
+# Wrapper behind the Go preset's format_check: sh .ravdo/presets/go/go-tool format-check
+#   format-check  list the files `gofmt -w .` would rewrite and exit 1 when there are any
+#                 (`gofmt -l` exits 0 then); a missing gofmt or a gofmt error keeps its status.
+set -eu
+
+case "${1:-}" in
+format-check)
+	files="$(gofmt -l .)"
+	[ -z "$files" ] && exit 0
+	echo "go-tool: not gofmt-formatted (run the format command):"
+	printf '%s\n' "$files"
+	exit 1
+	;;
+*)
+	echo "usage: go-tool format-check" >&2
+	exit 2
+	;;
+esac

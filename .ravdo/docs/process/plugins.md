@@ -94,6 +94,11 @@ The board is a backend too (ADR-0006). `[board] backend` in `ravdo.toml` picks i
 - A value with a `/`: a path to the executable, relative to the project root.
 - `"flat-files"` (bundled): the minimal reference backend, one JSON file per task under
   `board/tasks/`, no dependencies. Read `lib/ravdo/flat_files.py` before writing your own.
+- `"sqlite"` (bundled): the board in one SQLite database, `board/board.sqlite3`, with the Python
+  standard library only. The schema is versioned and migrates on open; `ravdo board export <dir>`
+  writes the board in the flat-files layout under `<dir>` and `ravdo board import <dir>` loads
+  one into an empty sqlite board. Read `lib/ravdo/sqlite_board.py` before backing a board with a
+  database.
 - `"cli-bridge"` (bundled): maps each verb to a command in `[board.cli]`, so any script or vendor
   CLI can be the board. See [Bring your own board](bring-your-own-board.md).
 
@@ -111,7 +116,7 @@ protocol 1, a `name`, a `verbs` list holding every verb below that is not marked
 
 | Verb | Input | Result |
 | --- | --- | --- |
-| `capabilities` | | `{"protocol": 1, "name", "verbs": [...], "passthrough": bool}` |
+| `capabilities` | | `{"protocol": 1, "name", "verbs": [...], "passthrough": bool}`, plus an optional `"paths": [relative path]` (the board's files; `worker finish`, `close` and `commit` commit them; default `["backlog"]`; conformance fails an absolute, `..` or backslash path) |
 | `list [--drafts]` | | `{"tasks": [task, ...]}`, archived tasks included and flagged |
 | `get <id>` | | `{"task": task}`, plus an optional `"path"` (the task file, relative to the root; `worker launch` commits it when claiming); an unknown id fails |
 | `create` | `{"title", "status"?, "labels"?, "milestone"?, "dependencies"?, "priority"?, "type"?, "criteria"?: [text], "body"?}` | `{"task": task}` |
@@ -119,20 +124,27 @@ protocol 1, a `name`, a `verbs` list holding every verb below that is not marked
 | `validate` | | `{"problems": [text]}`: what only the backend can see |
 | `snapshot` (optional) | | `{"tasks", "milestones", "problems"}`: `list`, `milestones` and `validate` in one call; `ready` asks for it first and falls back to the three verbs when it fails |
 | `milestones` | | `{"milestones": [{"id", "title"}]}` |
+| `types` (optional) | | `{"types": [text, ...]}`: the configured task types; `followups` validates every item against this list before creating any tasks |
 | `records-sync [--check]` | `{"records": [{"kind", "id", "number", "title", "path"}]}` | `{"changes": n}`, or with `--check` `{"problems": [text]}` |
 | `init` (optional) | `{"name", "prefix"}` | `{"created": [path]}`: the backend's own scaffold |
 | `cli <args>` (when `passthrough`) | | not JSON: serves `ravdo backlog <args>` directly |
 
 `create` is atomic: it takes the backend's lock, refuses a title whose roadmap id (`[EN-012]`)
 any task already uses (drafts and archived included) and writes the task. Statuses are exactly
-`To Do`, `In Progress` and `Done`; a backend maps its own states onto them. `type` (`feature`,
-`bug`, `chore`, `spike`, `docs` or `human`) is kept by a backend that types tasks, as Backlog.md
-does, and ignored by one that does not; it is not part of the task shape.
+`To Do`, `In Progress` and `Done`; a backend maps its own states onto them. `type` is kept by a
+backend that types tasks, as Backlog.md does, and ignored by one that does not; it is not part
+of the task shape. Backlog.md's `types` verb reads its configured list through `config get types`.
+
+`validate` and `snapshot` may also answer `"warnings": [text]`, advisory lines that never fail a
+command. `ready`, `check` and `tasks` print their count; `ready --warnings` prints each one.
+For backends without `types`, `followups` retains the defaults (`feature`, `bug`, `chore`,
+`spike`, `docs`, `human`). A failing advertised `types` verb aborts filing; it never falls back.
 
 `ravdo init` calls `init` once when it installs into a project, then seeds the first tasks
 (`[HU-001]` kickoff on `m-2`, plus `[EN-001]` on `m-1` for an existing project) through `create`.
 `init` never overwrites a file and keeps an existing board. A failed `create` is a warning, not
-a failed install. Every file a backend writes during the install lands in the install commit.
+a failed install. Every file a backend writes during the install lands in the install commit; an
+install that fails removes the new files and restores clean tracked ones.
 
 A task has exactly these keys: `id`, `title`, `status`, `lane`, `labels`, `milestone`,
 `dependencies`, `priority` (`high`, `medium`, `low` or null), `size`, `criteria` (a list of
@@ -140,7 +152,9 @@ A task has exactly these keys: `id`, `title`, `status`, `lane`, `labels`, `miles
 ravdo computes the ready list, gates and board checks from this shape only.
 
 `ravdo board conformance [name|path]` runs every verb against a fresh scratch project,
-concurrent creates included, and prints one line per check. The shared adapter checks
+concurrent creates included, and prints one line per check. The scratch project gets a copy of
+the project's `.tool-versions`, so asdf or mise pick the same Node and Python there. A `create` whose stdin is not one JSON
+object must exit 1 with `code: invalid-input` and change nothing (the Python SDK does this for you). The shared adapter checks
 (`ravdo/adapter_conformance.py`) open and close it: valid capabilities, a `capabilities` call
 that changes no file, and an unknown verb refused with exit 1, an error and no change.
 A backend is done when it passes.
@@ -157,6 +171,12 @@ Untested. ravdo starts the file directly, so it needs something Windows can exec
 or a script with a registered file association); shebang lines are not honored there. In the
 plugin directories the name must be exactly `ravdo-<cmd>` (no extension); on `PATH` the usual
 `PATHEXT` extensions apply.
+
+## Known limitations
+
+- `ravdo board conformance` copies only the `.tool-versions` in the project root. Versions set in
+  a parent directory's file, or only in `.nvmrc`, `mise.toml` or another file, do not reach the
+  scratch project.
 
 ## Check runners
 
@@ -179,9 +199,12 @@ The runner gets the adapter transport (one call per verb, JSON in and out, exit 
 
 Run each `cmd` as a shell string in the project root (the runner calls the configured strings
 directly, not through `ravdo test` or a `[commands.override]`; `ravdo command conformance` pins this), writing stdout and stderr to the root-relative `log` path.
-At most `jobs` run at once (all when null). A job still running `timeout` seconds after it
+At most `jobs` run at once (all when null); a non-null cap is also each job's `RAVDO_JOBS`. A job still running `timeout` seconds after it
 started is killed with its children, the log ends with `timed out after Ns`, and `rc` is nonzero.
-A job that fails does not stop the others. `ravdo` waits for the runner `timeout` seconds per
+A job that fails does not stop the others. One `check` calls `run` up to twice: format and lint,
+then, only when those pass, the other jobs ([checks.md](checks.md#format-and-lint-first)). The second
+call's `cmd` strings may start with `export RAVDO_JOBS=N;`, which wins over `jobs`
+([sharing CPUs](checks.md#sharing-cpus)). `ravdo` waits for the runner `timeout` seconds per
 wave of jobs plus a minute. A bundled runner prints each job as it ends; for a runner executable
 `ravdo` prints the jobs after it exits. `ravdo check conformance [name|path]` runs the suite;
 `tests/fixtures/ravdo-check-synthetic` is a stdlib-only example. `ravdo doctor` names the
@@ -189,6 +212,7 @@ effective runner and checks the file, without calling it.
 
 ## Worker launchers
 
-`[worker] launcher` selects `ravdo-launcher-<name>` or an executable path; Herdr is bundled.
+`[worker] launcher` selects `ravdo-launcher-<name>` or an executable path; `herdr` and `headless` are
+bundled, and without the key ravdo uses Herdr when it is installed.
 `ravdo worker conformance [name|path]` checks the same launch-result and failure profile against
 Herdr and BYO launchers. See the [profile, conformance fixtures and Git/tmux guide](worker-launchers.md).

@@ -1,7 +1,8 @@
 """Project records into the board's existing path-based records-sync contract.
 
 Stores may provide a local path; otherwise this bridge renders disposable copies under
-reports/records. Canonical storage and its index remain entirely the store's responsibility.
+reports/records. A missing view is not stale (check passes on a fresh clone; sync writes it).
+Canonical storage and its index remain entirely the store's responsibility.
 """
 
 from . import board_backend
@@ -19,7 +20,9 @@ def project(store, check: bool) -> dict:
             view["path"] = f"reports/records/{rec['id']}.md"
             path = root / view["path"]
             text = f"# {rec['title']}\n\nStatus: {rec['status']}\n\n{full['body']}"
-            if not path.is_file() or path.read_text(encoding="utf-8") != text:
+            if check and not path.is_file():
+                pass  # gitignored and disposable: a fresh clone has none until sync
+            elif not path.is_file() or path.read_text(encoding="utf-8") != text:
                 if check:
                     problems.append(
                         f"stale record view {view['path']} (run: .ravdo/ravdo records sync)"

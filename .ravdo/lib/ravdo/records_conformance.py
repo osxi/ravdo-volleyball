@@ -103,7 +103,31 @@ def checks(s):
 
         assert records_views.project(s.backend, check=True)["problems"] == []
 
+    def cir_draft():
+        draft = "Status: done 2026-01-02\n\n**Scope / outcome.** Synthetic slice."
+        rec = s.call(
+            "create",
+            payload={
+                "kind": "cir",
+                "title": "Seeded slice",
+                "cir_draft": draft,
+            },
+        )["record"]
+        expected = (
+            f"# {recordshape.label(rec)}: Seeded slice\n\n{draft}\n\n"
+            "## Implementation notes (worker)\n\n## Integration notes (coordinator)\n"
+        )
+        assert rec["body"].lstrip() == expected, rec
+        assert s.call("get", rec["id"])["record"] == rec
+        body = "Synthetic CIR body.\n"
+        raw = s.call("create", payload={"kind": "cir", "title": "Raw", "body": body})["record"]
+        assert raw["body"] == body, raw
+        for extra in ({"cir_draft": 1}, {"cir_draft": draft, "body": body}):
+            s.fails("create", payload={"kind": "cir", "title": "Invalid", **extra})
+        s.fails("create", payload={"kind": "adr", "title": "Invalid", "cir_draft": draft})
+
     adapter_conformance.first(s)
+    adapter_conformance.paths(s)
     for name, test in (
         ("empty store and read-only list", empty),
         ("create metadata and body", create),
@@ -116,6 +140,7 @@ def checks(s):
         ("sync and idempotence", sync),
         ("validate without mutation", validate),
         ("proposed decisions and board views", board_view),
+        ("seeded CIR framing and explicit body round-trip", cir_draft),
     ):
         s.check(name, test)
     adapter_conformance.last(s)

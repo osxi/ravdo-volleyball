@@ -9,7 +9,6 @@ import json
 import os
 import re
 import sys
-import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -137,6 +136,9 @@ PARSERS = {"claude": parse_claude, "openai": parse_openai}
 
 
 def fetch(url: str) -> str:
+    # Imported here: it is about a fifth of the CLI's start-up time and only this call needs it.
+    import urllib.request
+
     req = urllib.request.Request(url, headers={"User-Agent": "ravdo-telemetry-prices"})
     with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - fixed https URLs
         return resp.read(MAX_PAGE_BYTES).decode("utf-8", errors="replace")

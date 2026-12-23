@@ -3,7 +3,8 @@
 Reading tier: worker reference (on demand).
 
 `ravdo worker watch <worker> <worktree> <handoff> [min-commits] [must-contain]` probes the
-selected ADR-0007 monitor. Herdr is bundled and selected when `[worker] monitor` is omitted.
+selected ADR-0007 monitor. `herdr` and `headless` are bundled. When `[worker] monitor` is omitted, a
+bundled launcher gets its own monitor and any other launcher gets Herdr's.
 Launchers and monitors are independent: select a matching pair when using plain Git or tmux.
 The `worker watch` suggestion printed by any launcher uses the configured monitor.
 
@@ -38,7 +39,12 @@ same name returned by the launcher. Return `{status: "working|idle|done|blocked|
 | `blocked` | Worker needs human approval; core emits BLOCKED once per stretch |
 | `gone` | Worker/session no longer exists; core emits gone and exits 1 unless already READY |
 
-An optional string `hint` supplies instructions for inspecting an approval prompt. Core prints
+A monitor that cannot report all five adds `statuses`, the list it can, to `capabilities`; `working`
+and `gone` are required. The headless monitor reports only those two: its worker's process ends with
+the turn, and nothing prompts.
+
+An optional string `hint` supplies instructions for inspecting an approval prompt, or says why a
+worker is `gone` (`agent gone (hint)`). Core prints
 `BLOCKED: needs approval (hint)` when present, otherwise `BLOCKED: needs approval`. Herdr supplies
 `herdr agent read <worker>`, preserving the existing message. Hints are displayed only; core does
 not execute them or send input. When the launcher can read the pane, core appends the parsed command
@@ -60,6 +66,15 @@ in the handoff. `min-commits` defaults to 0. The base is `[policy] base_branch`,
 detected Git default as launch. A completed handoff over dirt emits one dirty event. An untracked
 `.aws` placeholder retains its existing exemption. Git probe errors fail the watch; they cannot
 prove that a worktree is clean. These checks run in core for every selected monitor.
+
+A Codex worktree (it holds `.codex/rules/worker.local.rules`) differs, because its worker cannot
+commit: a completed handoff over dirt is done, whatever the commit count. The watch says
+`DONE, awaiting your commit: ...`, emits it as a `dirty` event and returns 0.
+
+## Known limitations
+
+- A Codex worker that finishes without changing any file gets no done signal; the watch reports
+  it as idle.
 
 An `idle` or `done` run emits IDLE at 40 polls (about ten minutes); other statuses reset that
 counter. The default startup delay is 20 seconds and polling interval is 15 seconds. READY returns
@@ -91,8 +106,9 @@ the normal `Monitor.call` and `worker.watch` paths, including the bundled adapte
 No real server, provider or external notification is contacted. Adapters using another tool must
 supply an equivalent isolated double when adapting the suite.
 
-`tests/test_monitor.py` gates Herdr and both synthetic examples under `ravdo check`. Shared checks
-cover capabilities, read-only behavior and unknown verbs; profile checks cover the five statuses,
+`tests/test_monitor.py` gates Herdr, headless and both synthetic examples under `ravdo check`. Shared
+checks cover capabilities, read-only behavior and unknown verbs; profile checks cover the statuses
+the monitor lists (a check that needs another one is reported as skipped),
 missing workers, invalid requests, READY requirements, correction phrase and count, dirty handoff,
 BLOCKED suppression, idle/done accounting and gone. Watch probes are bounded in the suite so a
 broken lifecycle adapter produces a failure instead of hanging. Shared transport discovery,

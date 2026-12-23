@@ -18,7 +18,7 @@ automation. Branch deletion stays opt-in too (`worker close --delete-branch`).
 | Worktree, workspace, agent start, contract | automated | `worker launch` |
 | Watch, BLOCKED/READY events, idle and gone detection | automated | `worker watch`, monitor and notifier adapters |
 | Approval prompts inside a wave | automated | `worker approve` answers by policy and escalates only what it cannot judge |
-| Stale Codex branch refresh | to automate (RV-142) | The Codex sandbox cannot rebase; the coordinator runs `git rebase` in the worktree |
+| Stale Codex branch refresh | automated | `worker refresh <ID>` rebases an idle worker's worktree on the base branch; a conflict aborts the rebase and lists the files |
 | Handoff read | automated | `ravdo handoff <file>` summarizes the required headings |
 | Handoff review and correction round | intentionally manual | Accepting a slice is a judgment call; the correction text is a template |
 | CDR candidate disposition | intentionally manual | Promotion needs human acceptance ([decisions](decisions.md)) |
@@ -26,13 +26,13 @@ automation. Branch deletion stays opt-in too (`worker close --delete-branch`).
 | Agent exit, telemetry harvest, worktree and workspace removal | automated | `worker finish` and `worker close` |
 | Telemetry share to the user store | automated | `[telemetry] share = auto`, run by `worker finish` and `worker close` |
 | Telemetry outcomes `accepted`, `corrections`, `escalated_to` | intentionally manual | They record the coordinator's judgment of the slice |
-| Telemetry for slices the coordinator does itself | intentionally manual | No worker exists to trigger it; one command, `telemetry coordinator <ID>`, records it and `telemetry suggest` excludes it |
+| Telemetry for slices the coordinator does itself | intentionally manual | No worker exists to trigger it; a Done edit with no telemetry attempt on record prints the one command, `telemetry coordinator <ID>`, which the coordinator runs (`telemetry suggest` excludes it) |
 | Reachability from a fresh start | intentionally manual | Needs someone to try the work; `lane-human` checks cover what a person must see |
 | Tick criteria and Definition of Done, Final Summary, mark Done | intentionally manual | Done is the coordinator's acceptance; it is one `backlog task edit` command |
-| CIR | to automate (RV-139) | `records new cir` scaffolds; the content is copied from the handoff draft by hand |
-| File follow-ups | to automate (RV-140) | Written by hand from the handoff's Follow-ups |
+| CIR, when one is needed | to automate (RV-139) | `records new cir` scaffolds; the content is copied from the handoff draft by hand |
+| File follow-ups | automated | `followups <handoff>` files each Follow-ups bullet with criteria, a milestone, a type and a description naming the handoff's task; an item missing a criterion, a milestone or `why:` (`user` or `security`) is reported and nothing is filed |
 | Records index and tracker links | automated | `records sync`; `check` runs `records sync --check` |
-| Commit board and records changes after close-out | automated | `worker finish` and `worker close` commit `backlog/` and `docs/records/` only; later CIR and Done edits are committed by hand |
+| Commit board and records changes after close-out | automated | `worker finish` and `worker close` commit only the board and records adapters' `paths` (default `backlog/`, `docs/records/`); `worker commit` commits later CIR and Done edits |
 | Push to a remote | intentionally manual | Opt-in: `policy.push_after_integrate`; the human pushes by default |
 | Read the CI run after a push | to automate (RV-143) | Run by hand today; only matters when pushing is on |
 | Delete the merged branch | intentionally manual | Opt-in: `worker close --delete-branch`, enabled only by the human |

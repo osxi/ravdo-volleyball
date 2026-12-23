@@ -18,11 +18,14 @@ PATTERNS = {
     "email address": re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
     "US phone": re.compile(r"\b\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b"),
     "SSN": re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
-    "home path": re.compile(r"/home/[a-z][a-z0-9_-]*/|/Users/[A-Za-z][^/\s]*/|C:\\Users\\"),
+    "home path": re.compile(r"/home/[a-z][a-z0-9_-]*(?:/|$)|/Users/[A-Za-z][^/\s]*/|C:\\Users\\"),
 }
 # Synthetic placeholders are fine.
-HOME_ALLOW = re.compile(r"^/home/(user|example)/")
+HOME_ALLOW = re.compile(r"^/home/(user|example)(?:/|$)")
 EMAIL_ALLOW = re.compile(r"@(example\.(com|org|net)|users\.noreply\.github\.com|anthropic\.com)$")
+# What follows the host of an SSH git remote: ":owner/repo", or a quote closing a bare prefix.
+REMOTE_PATH = re.compile(r""":(?:["'`]|[\w.-]+/[\w.-]+)""")
+SSH_URL_PATH = re.compile(r"/[\w.-]+/[\w.-]+")
 SKIP_PREFIXES: tuple[str, ...] = ()  # project additions: [privacy] skip_prefixes
 SKIP_SUFFIXES = (".png", ".jpg", ".ogg", ".wav", ".ttf", ".otf", ".import", ".uid", ".svg")
 
@@ -44,6 +47,26 @@ def files(root: Path, skip_prefixes: tuple[str, ...] = ()) -> list[str]:
     ]
 
 
+def lock_source(rel: str, line: str) -> bool:
+    """The lock's cleaned source line may carry an ssh user (`git@host:path`, CDR-0005)."""
+    return rel == ".ravdo/lock.json" and line.startswith('  "source": ')
+
+
+def allowed_email(line: str, m: re.Match, allow_emails: tuple[str, ...]) -> bool:
+    """A placeholder or allowed address, or the `git@host` of an SSH git remote."""
+    return bool(
+        (
+            m.group(0).startswith("git@")
+            and (
+                REMOTE_PATH.match(line, m.end())
+                or (line[: m.start()].endswith("ssh://") and SSH_URL_PATH.match(line, m.end()))
+            )
+        )
+        or EMAIL_ALLOW.search(m.group(0))
+        or m.group(0).lower().endswith(allow_emails)
+    )
+
+
 def main(
     root: Path, skip_prefixes: tuple[str, ...] = (), allow_emails: tuple[str, ...] = ()
 ) -> int:
@@ -60,14 +83,17 @@ def main(
             if "privacy-ok" in line:
                 continue
             for name, pat in PATTERNS.items():
-                m = pat.search(line)
-                if not m:
-                    continue
-                if name == "email address" and (
-                    EMAIL_ALLOW.search(m.group(0)) or m.group(0).lower().endswith(allow_emails)
-                ):
-                    continue
-                if name == "home path" and HOME_ALLOW.match(m.group(0)):
+                if name == "email address":
+                    # Every match counts: an allowed one must not hide a later address.
+                    if lock_source(rel, line) or all(
+                        allowed_email(line, m, allow_emails) for m in pat.finditer(line)
+                    ):
+                        continue
+                elif name == "home path":
+                    # Likewise: a placeholder must not hide a later home path.
+                    if all(HOME_ALLOW.match(m.group(0)) for m in pat.finditer(line)):
+                        continue
+                elif not pat.search(line):
                     continue
                 print(f"{rel}:{n}: possible {name}")
                 hits += 1

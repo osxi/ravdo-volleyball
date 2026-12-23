@@ -2,7 +2,7 @@
 
 Reading tier: coordinator.
 
-A wave is one round of parallel work: pick, approve, claim, launch, watch, review, then
+A wave is one round of parallel work: pick, approve, launch, watch, review, then
 [integrate](integration.md). Durable state lives on the board, in records, handoffs and
 telemetry, so a wave can resume after a context clear.
 
@@ -47,18 +47,19 @@ Resolve models from `models.tiers`; flag any `models.ask_first` hit and get its 
 spawn before the go, and do not carry one wave's approval to the next. See
 [delegation](delegation.md) for tiers and provider rules.
 
-## 3. Claim and launch
+## 3. Launch
 
-1. On the main branch: `.ravdo/ravdo backlog task edit <ID> -s "In Progress" -a @name`, with
-   the model and effort in the task notes.
-2. `.ravdo/ravdo worker launch <N> <slug> <kind> <model> <effort> "<refs>" "<notes>"`.
-3. Arm the monitor with the line it prints (`.ravdo/ravdo worker watch ...`).
-4. Tell the human in one line which workers run and on what.
+1. On the main branch: `.ravdo/ravdo worker launch <N> <slug> <kind> <model> <effort> "<refs>" "<notes>"`.
+   It also claims the task, so do not claim it first: `worker resume` refuses a task that is
+   already In Progress. If launch prints a `claim on <base>:` line, run that line
+   ([claiming after launch](delegation.md#claiming-after-launch)).
+2. Arm the monitor with the line it prints (`.ravdo/ravdo worker watch ...`).
+3. Tell the human in one line which workers run and on what.
 
 ## 4. Watch
 
 Answer questions; never edit a running worker's worktree. A usage limit is a pause. React to
-the monitor's BLOCKED, READY, dirty-worktree, idle and pane-gone events as in
+the monitor's BLOCKED, READY, Codex awaiting-commit, dirty-worktree, idle and pane-gone events as in
 [delegation](delegation.md#herdr-monitor).
 
 ## 5. Review and correct

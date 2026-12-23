@@ -68,38 +68,15 @@ class FlatFiles(Board):
         return found[0]
 
     def create_task(self, payload: dict) -> dict:
-        title = payload.get("title", "")
-        roadmap = taskshape.roadmap_id(title)
-        if not roadmap:
-            raise Failure("title must start with a roadmap id like [EN-012]")
-        status = payload.get("status", "To Do")
-        if status not in taskshape.STATUSES:
-            raise Failure(f"unknown status {status!r}")
-        priority = payload.get("priority")
-        if priority not in (*taskshape.PRIORITIES, None):
-            raise Failure(f"unknown priority {priority!r}")
-        labels = payload.get("labels", [])
+        task = new_task(payload)
+        roadmap = taskshape.roadmap_id(task["title"])
         with self.lock():  # the id check and the write are one step
             tasks = self.load()[0]
             owners = [t["id"] for t in tasks if taskshape.roadmap_id(t["title"]) == roadmap]
             if owners:
                 raise Failure(f"roadmap id {roadmap} is already used by {', '.join(owners)}")
             number = max((taskshape.number(t["id"]) for t in tasks), default=0) + 1
-            task = {
-                "id": f"{self.config['project']['prefix'].upper()}-{number}",
-                "title": title,
-                "status": status,
-                "lane": next((x[5:] for x in labels if x.startswith("lane-")), None),
-                "labels": labels,
-                "milestone": payload.get("milestone"),
-                "dependencies": payload.get("dependencies", []),
-                "priority": priority,
-                "size": next((x[5:].upper() for x in labels if x.startswith("size-")), None),
-                "criteria": [{"text": c, "done": False} for c in payload.get("criteria", [])],
-                "body": payload.get("body", ""),
-                "archived": False,
-                "draft": False,
-            }
+            task["id"] = f"{self.config['project']['prefix'].upper()}-{number}"
             self.write(self.tasks_dir / f"{task['id']}.json", task)
         return task
 
@@ -134,3 +111,32 @@ class FlatFiles(Board):
         self.write(self.milestones_file, STARTER_MILESTONES)
         self.tasks_dir.mkdir(parents=True, exist_ok=True)
         return [(DIR / "milestones.json").as_posix()]
+
+
+def new_task(payload: dict) -> dict:
+    """The normalized task a `create` payload describes, its id still empty; Failure when bad."""
+    title = payload.get("title", "")
+    if not taskshape.roadmap_id(title):
+        raise Failure("title must start with a roadmap id like [EN-012]")
+    status = payload.get("status", "To Do")
+    if status not in taskshape.STATUSES:
+        raise Failure(f"unknown status {status!r}")
+    priority = payload.get("priority")
+    if priority not in (*taskshape.PRIORITIES, None):
+        raise Failure(f"unknown priority {priority!r}")
+    labels = payload.get("labels", [])
+    return {
+        "id": "",
+        "title": title,
+        "status": status,
+        "lane": next((x[5:] for x in labels if x.startswith("lane-")), None),
+        "labels": labels,
+        "milestone": payload.get("milestone"),
+        "dependencies": payload.get("dependencies", []),
+        "priority": priority,
+        "size": next((x[5:].upper() for x in labels if x.startswith("size-")), None),
+        "criteria": [{"text": c, "done": False} for c in payload.get("criteria", [])],
+        "body": payload.get("body", ""),
+        "archived": False,
+        "draft": False,
+    }

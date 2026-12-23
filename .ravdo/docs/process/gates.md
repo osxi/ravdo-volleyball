@@ -11,7 +11,7 @@ count and `HUMAN GATE DUE` when the threshold is reached.
 
 ## Debt
 
-Label a task with the debt label when its CIR's "Not verified" section names feel, look,
+Label a task with the debt label when what was not verified (Final Summary or CIR) names feel, look,
 readability or anything else a human must judge. The label stays on the task until a human has
 covered it at a gate. Only Done tasks count toward the threshold.
 
@@ -35,7 +35,7 @@ records. The coordinator checks all four conditions whenever planning the next w
 - Launch no new user-facing slices. Engineering and tooling that change nothing a user sees may
   continue.
 - Create one `[HU-###]` task (the `HU` category in `ravdo.toml`) that holds the checklist.
-- Tell the human which conditions made the gate due and which CIRs feed it.
+- Tell the human which conditions made the gate due and which tasks feed it.
 
 ## Writing the HU task
 

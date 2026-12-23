@@ -42,6 +42,7 @@ ANSWERED = {
     "licensing.mode",
 }
 COMMAND_TABLES = {"commands", "commands.override", "check.extra"}  # values are command strings
+OPTIONAL_KEYS = ["commands.setup", "commands.licenses"]  # preset-settable, not in DEFAULTS
 
 
 class PresetError(Exception):
@@ -61,8 +62,8 @@ class Preset:
 
 
 def known_keys() -> list[str]:
-    """Dotted key paths a preset may set: the shape of config.DEFAULTS."""
-    return config_shape.shape(config.DEFAULTS)
+    """Dotted key paths a preset may set: the shape of config.DEFAULTS and OPTIONAL_KEYS."""
+    return sorted(config_shape.shape(config.DEFAULTS) + OPTIONAL_KEYS)
 
 
 def free_form_prefixes() -> set[str]:

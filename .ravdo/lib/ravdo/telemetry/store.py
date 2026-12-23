@@ -11,6 +11,8 @@ from .. import adapter, config, plugins
 ATTEMPTS, OUTCOMES, TIMINGS = "attempts", "outcomes", "timings"
 COLLECTIONS = (ATTEMPTS, OUTCOMES, TIMINGS)
 DEFAULT = "jsonl"
+# Redirects the bundled project store (tests, CI). The user store has its own variable.
+OVERRIDE = "RAVDO_TELEMETRY_DIR"
 VERBS = ("capabilities", "load", "append")
 TIMEOUT = 5  # Per executable call; timing must remain best effort and bounded.
 
@@ -52,6 +54,15 @@ class Store:
         return True
 
 
+def project_store(root: Path) -> Store:
+    """The bundled store of the project at `root`; a relative override is relative to it."""
+    db = Store(root)
+    override = os.environ.get(OVERRIDE)
+    if override:
+        db.dir = root / override
+    return db
+
+
 def input_problem(verb, args, payload):
     if verb not in VERBS:
         return "unknown verb", "unsupported-verb"
@@ -77,7 +88,7 @@ def handle(cfg, verb, args, payload):
         return 1, {"error": bad[0], "code": bad[1]}
     if verb == "capabilities":
         return 0, {"protocol": 1, "name": DEFAULT, "verbs": list(VERBS)}
-    db = Store(cfg.root)
+    db = project_store(cfg.root)
     try:
         if verb == "load":
             return 0, {"records": db.load(payload["collection"])}

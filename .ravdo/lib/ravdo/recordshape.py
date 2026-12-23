@@ -58,9 +58,11 @@ def validate_create(payload: dict) -> None:
         or any(c in payload["title"] for c in "\r\n")
     ):
         raise ValueError("title must be nonempty single-line text")
-    for key in ("body", "date", "prefix"):
+    for key in ("body", "date", "prefix", "cir_draft"):
         if key in payload and not isinstance(payload[key], str):
             raise ValueError(f"{key} must be text")
+    if "cir_draft" in payload and (payload["kind"] != "cir" or "body" in payload):
+        raise ValueError("cir_draft requires kind cir and no body")
     allowed = {""} if payload["kind"] == "cir" else STATUSES
     if "status" in payload and (
         not isinstance(payload["status"], str) or payload["status"] not in allowed
