@@ -35,6 +35,8 @@ func _capture_all() -> void:
 	await _wait(10)
 	await _save("5-paused")
 	_press(KEY_P)
+	# Skip ahead to match point for both sides, to save time.
+	_main.current_match.scores = [2, 2]
 	await _until(func() -> bool: return _main.flow.screen == GameFlow.Screen.RESULT)
 	await _wait(20)
 	await _save("6-result")

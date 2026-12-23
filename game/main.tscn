@@ -4,12 +4,22 @@
 [ext_resource type="Resource" path="res://game/tuning.tres" id="2"]
 [ext_resource type="Script" path="res://game/view/match_view.gd" id="3"]
 [ext_resource type="PackedScene" path="res://game/view/hud.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://game/view/backdrop/backdrop.tscn" id="5"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1")
 tuning = ExtResource("2")
 
+[node name="Backdrop" parent="." instance=ExtResource("5")]
+
 [node name="MatchView" type="Node2D" parent="."]
 script = ExtResource("3")
+
+[node name="Dim" type="ColorRect" parent="MatchView"]
+offset_right = 1280.0
+offset_bottom = 720.0
+mouse_filter = 2
+show_behind_parent = true
+color = Color(0, 0, 0.03, 0.4)
 
 [node name="Hud" parent="." instance=ExtResource("4")]
