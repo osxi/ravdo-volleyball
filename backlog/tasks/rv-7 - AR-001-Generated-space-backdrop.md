@@ -5,12 +5,11 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23 19:26'
-updated_date: '2026-12-23 19:57'
+updated_date: '2026-12-23 20:11'
 labels:
   - P1
   - size-M
   - lane-art
-  - playtest-debt
 milestone: m-3
 dependencies:
   - RV-2

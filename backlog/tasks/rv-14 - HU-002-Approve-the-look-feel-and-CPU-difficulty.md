@@ -4,7 +4,7 @@ title: '[HU-002] Approve the look, feel and CPU difficulty'
 status: To Do
 assignee: []
 created_date: '2026-12-23 19:26'
-updated_date: '2026-12-23 20:08'
+updated_date: '2026-12-23 20:11'
 labels:
   - P1
   - size-S
@@ -60,4 +60,6 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 2026-12-23: the human asked the agent to build all of the slices in one go. User-facing slices therefore continue past the playtest-debt threshold, and this task is the gate that covers them. On the same day the human allowed merging related tasks: RV-4 went into RV-3, RV-8 into RV-7 and RV-10 into RV-9.
 
 Also covers RV-13 criterion 4: unzip build/dist/ravdo-volleyball-macos.zip (made by sh tools/build.sh), open the app and play one match to the result screen.
+
+2026-12-23: the human played the game with .ravdo/ravdo run and said it "feels and looks great". No changes requested. This covers RV-3, RV-6 and RV-7. Not mentioned yet: CPU difficulty (RV-5), sound (RV-9) and a match in the exported macOS app (RV-13 criterion 4).
 <!-- SECTION:NOTES:END -->
