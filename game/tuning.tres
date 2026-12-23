@@ -5,5 +5,15 @@
 [resource]
 script = ExtResource("1")
 field_size = Vector2(1280, 720)
+points_to_win = 3
+serve_delay = 1.0
+serve_angle = 25.0
 paddle_length = 120.0
+paddle_thickness = 12.0
+paddle_inset = 56.0
 paddle_speed = 600.0
+ball_radius = 9.0
+ball_start_speed = 520.0
+ball_max_speed = 1150.0
+ball_speedup = 1.06
+max_bounce_angle = 55.0

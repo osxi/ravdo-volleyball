@@ -1,14 +1,16 @@
 ---
 id: RV-3
 title: '[GP-001] Playable match: rally, points, first to three'
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-23 19:26'
-updated_date: '2026-12-23 19:45'
+updated_date: '2026-12-23 19:47'
 labels:
   - P0
   - size-M
   - lane-game
+  - playtest-debt
 milestone: m-3
 dependencies:
   - RV-2
@@ -41,14 +43,32 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The left line moves with W/S and the up/down arrow keys and stays inside the field
-- [ ] #2 The ball bounces off walls and both lines, and the contact point changes its angle
-- [ ] #3 The ball does not pass through a line at its maximum speed (tested)
-- [ ] #4 The same seed and commands give the same result (tested)
-- [ ] #5 Simulation scripts use no nodes, input, rendering or clock
-- [ ] #6 A ball leaving either side gives the opposite side exactly one point
-- [ ] #7 Each point is followed by a short pause and a new serve
-- [ ] #8 The match ends as soon as one side reaches three points and names the winner
-- [ ] #9 The score is visible during play
-- [ ] #10 `.ravdo/ravdo check --jobs 4` prints All checks passed.
+- [x] #1 The left line moves with W/S and the up/down arrow keys and stays inside the field
+- [x] #2 The ball bounces off walls and both lines, and the contact point changes its angle
+- [x] #3 The ball does not pass through a line at its maximum speed (tested)
+- [x] #4 The same seed and commands give the same result (tested)
+- [x] #5 Simulation scripts use no nodes, input, rendering or clock
+- [x] #6 A ball leaving either side gives the opposite side exactly one point
+- [x] #7 Each point is followed by a short pause and a new serve
+- [x] #8 The match ends as soon as one side reaches three points and names the winner
+- [x] #9 The score is visible during play
+- [x] #10 `.ravdo/ravdo check --jobs 4` prints All checks passed.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Ball, bounces and scoring in game/sim, tests first. 2. Controllers in game/control. 3. Plain view and main scene. 4. Scene test, shot, check.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: RED captured (13 failing behavior tests against stubs), then GREEN. The scene test plays a full match headless. How it feels to play is covered by RV-14.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A full match to three points runs in a plain window: swept collision, seeded serves, events, shared paddle command.
+<!-- SECTION:FINAL_SUMMARY:END -->

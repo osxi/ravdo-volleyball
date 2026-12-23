@@ -48,7 +48,7 @@ strict() {
 	status=0
 	"$@" >"$log" 2>&1 || status=$?
 	cat "$log"
-	if grep -Eq '^(SCRIPT ERROR|ERROR|USER ERROR|Parse Error)' "$log"; then
+	if grep -Eq '^(SCRIPT ERROR|SHADER ERROR|ERROR|USER ERROR|Parse Error)' "$log"; then
 		status=1
 	fi
 	rm -f "$log"
@@ -116,17 +116,22 @@ test)
 	need_godot
 	need_gdunit
 	import_project
-	preset test -rd res://reports/gdunit -rc 3 --continue "$@"
+	strict preset test -rd res://reports/gdunit -rc 3 --continue "$@"
 	;;
 smoke)
 	need_godot
 	import_project
 	strict preset smoke "$@"
 	;;
-run | shot)
+shot)
 	need_godot
 	import_project
-	preset "$cmd" "$@"
+	strict preset shot "$@"
+	;;
+run)
+	need_godot
+	import_project
+	preset run "$@"
 	;;
 *)
 	echo "usage: tools/dev.sh setup|format|lint|test|smoke|run|shot [args]" >&2
