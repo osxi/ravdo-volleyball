@@ -4,7 +4,7 @@ title: '[HU-002] Approve the look, feel and CPU difficulty'
 status: To Do
 assignee: []
 created_date: '2026-12-23 19:26'
-updated_date: '2026-12-23 20:04'
+updated_date: '2026-12-23 20:08'
 labels:
   - P1
   - size-S
@@ -25,7 +25,7 @@ ordinal: 14000
 The human plays several matches and approves the game or lists changes.
 
 ## Why (user value)
-Tests cannot judge whether the game is fun or looks good.
+Tests cannot judge whether the game is fun or looks good. This gate is due because five finished tasks (RV-3, RV-5, RV-6, RV-7, RV-9) carry playtest-debt. What was built and what was not verified: CIR-0002 and CIR-0003 in `docs/records/cir/`.
 
 ## Scope
 Controls, ball speed, CPU difficulty, art and sound.
@@ -34,7 +34,15 @@ Controls, ball speed, CPU difficulty, art and sound.
 New features.
 
 ## Verification
-Play at least three matches from a fresh start.
+Run `.ravdo/ravdo run` in the project folder and press Enter. Play at least three matches. Write findings in the notes of this task, or tell an agent.
+
+- Controls and ball: move with W/S and the arrow keys. Good: the line reacts at once, bounces feel fair, and hits near the ends send the ball off steeply.
+- CPU: try to win. Good: you win some matches and lose some. Its limits are the cpu_ values in `game/tuning.tres`.
+- Readability: watch the ball cross the planet and the station. Good: you never lose sight of it.
+- Look: watch the title screen for a while. Good: the station, planet and nebula look striking and move slowly.
+- Sound: listen to a line hit, a wall hit, a point and the match end, then press M twice. Good: four pleasant, distinct sounds, and M silences and restores them.
+- Flow: press P during a rally, resume, finish a match, press Enter to replay. Good: the result names the winner and the replay starts at 0-0.
+- Exported app (closes RV-13 criterion 4): run `sh tools/build.sh`, unzip `build/dist/ravdo-volleyball-macos.zip`, open the app and play one match to the result screen.
 
 ## Decisions
 ADR-0001: `docs/records/adr/0001-stack-and-layers.md`

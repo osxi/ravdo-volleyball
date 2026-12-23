@@ -6,8 +6,8 @@ around. [ADR-0001](records/adr/0001-stack-and-layers.md) explains why.
 | Folder | What it does | May use |
 | --- | --- | --- |
 | `game/sim/` | Ball, paddles, score, match state | Tuning values |
-| `game/control/` | Decides how each paddle moves | The match, read only |
-| `game/view/` | Court, effects, text, sound, backdrop | The match and its events, read only |
+| `game/control/` | Decides how each paddle moves | The match, read only; keyboard input; the CPU's own random source |
+| `game/view/` | Court, effects, text, sound, backdrop | The match and its events, read only; the current screen |
 | `game/flow.gd` | Title, playing, paused, result | Nothing |
 | `game/main.gd` | Creates the parts and runs the ticks | All of the above |
 

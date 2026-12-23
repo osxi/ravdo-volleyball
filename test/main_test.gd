@@ -1,11 +1,15 @@
 extends GdUnitTestSuite
 ## Runs the real main scene without a window and plays it with real key events.
 
+const MAIN_SCENE: PackedScene = preload("res://game/main.tscn")
+
 var _main: Main
 
 
 func before_test() -> void:
-	_main = auto_free((load("res://game/main.tscn") as PackedScene).instantiate()) as Main
+	# Match seeds come from the global random source; fix it so a failure can be repeated.
+	seed(1)
+	_main = auto_free(MAIN_SCENE.instantiate()) as Main
 	add_child(_main)
 	# The test decides when a tick happens.
 	_main.set_physics_process(false)
@@ -34,6 +38,16 @@ func test_a_player_can_start_finish_and_replay_a_match() -> void:
 	assert_int(_main.flow.screen).is_equal(GameFlow.Screen.PLAYING)
 	assert_array(_main.current_match.scores).is_equal([0, 0])
 	assert_array(_shown_scores()).is_equal(["0", "0"])
+
+
+func test_the_title_states_the_points_from_the_tuning() -> void:
+	assert_str(_details()).contains("First to 3 points wins")
+	var longer := auto_free(MAIN_SCENE.instantiate()) as Main
+	longer.tuning = SimFixture.shipped_tuning()
+	longer.tuning.points_to_win = 5
+	add_child(longer)
+	var details := longer.get_node("Hud/%Details") as Label
+	assert_str(details.text).contains("First to 5 points wins")
 
 
 func test_pausing_freezes_the_match() -> void:

@@ -3,7 +3,7 @@ extends CanvasLayer
 ## All text: the score during play and the message on every other screen.
 
 const TITLE_TEXT := "RAVDO VOLLEYBALL"
-const HELP_TEXT := """First to three points wins
+const HELP_TEXT := """First to %d points wins
 
 W / S or arrow keys   move
 P or Esc   pause      M   mute
@@ -13,6 +13,9 @@ const WINNER_TEXT := {
 	SimMatch.Player.LEFT: "PLAYER 1 WINS",
 	SimMatch.Player.RIGHT: "CPU WINS",
 }
+
+## Shown on the title screen.
+var points_to_win := 0
 
 @onready var _score: Control = %Score
 @onready var _left_score: Label = %LeftScore
@@ -38,7 +41,7 @@ func show_screen(screen: GameFlow.Screen, winner: SimMatch.Player) -> void:
 	_message.visible = screen != GameFlow.Screen.PLAYING
 	match screen:
 		GameFlow.Screen.TITLE:
-			_say(TITLE_TEXT, HELP_TEXT)
+			_say(TITLE_TEXT, HELP_TEXT % points_to_win)
 		GameFlow.Screen.PAUSED:
 			_say("PAUSED", "ENTER   resume      Q   quit")
 		GameFlow.Screen.RESULT:

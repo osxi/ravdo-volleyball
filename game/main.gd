@@ -18,6 +18,7 @@ var controllers: Array[PaddleController] = []
 func _ready() -> void:
 	flow.match_requested.connect(func() -> void: start_match(randi()))
 	flow.changed.connect(_show_screen)
+	_hud.points_to_win = tuning.points_to_win
 	start_match(randi())
 	_show_screen(flow.screen)
 
