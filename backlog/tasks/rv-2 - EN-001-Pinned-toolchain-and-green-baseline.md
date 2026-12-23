@@ -1,11 +1,11 @@
 ---
 id: RV-2
 title: '[EN-001] Pinned toolchain and green baseline'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23 19:26'
-updated_date: '2026-12-23 19:31'
+updated_date: '2026-12-23 19:44'
 labels:
   - P0
   - size-M
@@ -42,11 +42,11 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `.ravdo/ravdo setup` installs the pinned GdUnit4 and gdtoolkit versions and verifies the GdUnit4 checksum
-- [ ] #2 Godot 4.7.2 is confirmed to run the GdUnit4 suite, or the fallback is used and the research note updated
-- [ ] #3 A deliberately failing test makes check fail
-- [ ] #4 The smoke command starts the project headless without errors
-- [ ] #5 `.ravdo/ravdo check --jobs 4` prints All checks passed.
+- [x] #1 `.ravdo/ravdo setup` installs the pinned GdUnit4 and gdtoolkit versions and verifies the GdUnit4 checksum
+- [x] #2 Godot 4.7.2 is confirmed to run the GdUnit4 suite, or the fallback is used and the research note updated
+- [x] #3 A deliberately failing test makes check fail
+- [x] #4 The smoke command starts the project headless without errors
+- [x] #5 `.ravdo/ravdo check --jobs 4` prints All checks passed.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,3 +60,9 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-23: setup, check, smoke and shot verified from a clean clone; the game also starts without setup. Bad checksum, failing test, type error, runtime error, bad formatting and a lint violation each fail as intended. Waiting on the human: regex (a gdtoolkit dependency) is Apache-2.0 AND CNRI-Python, and CNRI-Python is not on the license allowlist.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Pinned toolchain, strict checks and a tested paddle baseline. The human allowed regex as a development-only tool (CDR-0001). Results and gaps: CIR-0001.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -4,6 +4,7 @@ title: '[AR-002] Generated orbital station'
 status: To Do
 assignee: []
 created_date: '2026-12-23 19:26'
+updated_date: '2026-12-23 19:45'
 labels:
   - P1
   - size-M
@@ -45,3 +46,9 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 - [ ] #3 It rotates or drifts slowly behind the play field
 - [ ] #4 `.ravdo/ravdo check --jobs 4` prints All checks passed.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: merged into RV-7 at the human's suggestion. All acceptance criteria moved there.
+<!-- SECTION:NOTES:END -->

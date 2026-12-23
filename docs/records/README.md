@@ -11,7 +11,9 @@ when to write one: `docs/process/records.md`.
 
 ## Change decisions
 
+- [CDR-0001: Allow regex as a development-only dependency](cdr/0001-allow-regex-as-a-development-only-dependency.md) (accepted)
 
 
 ## Change implementation records
 
+- [CIR-0001: Toolchain and green baseline](cir/0001-toolchain-and-green-baseline.md)

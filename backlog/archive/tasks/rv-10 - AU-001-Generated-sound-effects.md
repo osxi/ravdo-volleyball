@@ -4,13 +4,13 @@ title: '[AU-001] Generated sound effects'
 status: To Do
 assignee: []
 created_date: '2026-12-23 19:26'
+updated_date: '2026-12-23 19:45'
 labels:
   - P2
   - size-S
   - lane-art
 milestone: m-3
-dependencies:
-  - RV-4
+dependencies: []
 priority: medium
 type: feature
 ordinal: 10000
@@ -45,3 +45,9 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 - [ ] #3 A key mutes and unmutes the sound
 - [ ] #4 `.ravdo/ravdo check --jobs 4` prints All checks passed.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: merged into RV-9 at the human's suggestion. All acceptance criteria moved there.
+<!-- SECTION:NOTES:END -->

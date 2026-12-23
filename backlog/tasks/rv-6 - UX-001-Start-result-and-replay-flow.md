@@ -4,13 +4,14 @@ title: '[UX-001] Start, result and replay flow'
 status: To Do
 assignee: []
 created_date: '2026-12-23 19:26'
+updated_date: '2026-12-23 19:45'
 labels:
   - P0
   - size-S
   - lane-game
 milestone: m-3
 dependencies:
-  - RV-4
+  - RV-3
   - RV-5
 priority: high
 type: feature
