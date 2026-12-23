@@ -3,8 +3,10 @@ id: RV-15
 title: '[HU-003] Approve and publish the first release'
 status: To Do
 assignee: []
-created_date: '2026-12-23 19:26'
-updated_date: '2026-12-23 20:33'
+created_date: '2026-12-23T19:26:00Z'
+updated_date: '2026-12-23T23:08:09Z'
+field_updated_at:
+  content: '2026-12-23T23:08:09.762Z'
 labels:
   - P2
   - size-S
@@ -53,4 +55,6 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-23: the repository is at osxi/ravdo-volleyball and stays private for now, by the human's decision. Before it goes public: ravdo v0.4.0 is released, and .ravdo/ here is upgraded to it. The human has nothing sensitive in ravdo; the wait is so that people see the improved version. An independent review of all commits found no other blocker. After the upgrade, review the new commits again and ask the human before changing visibility.
+
+2026-12-23: ravdo v0.4.0 is released and .ravdo/ is upgraded to it. Still to do before going public: an independent review of the new commits, a test of the download links, and the human's explicit approval.
 <!-- SECTION:NOTES:END -->
