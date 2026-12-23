@@ -1,0 +1,49 @@
+---
+id: RV-6
+title: '[UX-001] Start, result and replay flow'
+status: To Do
+assignee: []
+created_date: '2026-12-23 19:26'
+labels:
+  - P0
+  - size-S
+  - lane-game
+milestone: m-3
+dependencies:
+  - RV-4
+  - RV-5
+priority: high
+type: feature
+ordinal: 6000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+## Objective
+A player can go from opening the game to a finished match and play again without help.
+
+## Why (user value)
+This completes the first usable slice.
+
+## Scope
+Start prompt with controls, result message, replay, pause, and quit.
+
+## Out of scope
+Settings, saved scores, controller support.
+
+## Verification
+Tests for the state changes, a full manual match, shots of each screen, and check.
+
+## Decisions
+ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The opening screen shows the controls and how to start
+- [ ] #2 The result screen names the winner and offers a replay
+- [ ] #3 A replay starts at 0-0 without restarting the app
+- [ ] #4 The player can pause and quit from the keyboard
+- [ ] #5 `.ravdo/ravdo check --jobs 4` prints All checks passed.
+<!-- AC:END -->

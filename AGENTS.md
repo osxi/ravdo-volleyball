@@ -51,7 +51,7 @@ Everything runs through `.ravdo/ravdo` (project settings: `ravdo.toml`).
 ### Board (Backlog.md)
 - Use `.ravdo/ravdo backlog ...` (pinned version). Claim: `task edit RV-N -s "In Progress"
   -a @name`. Keep a roadmap id in every title (`[EN-012] ...`; categories in `ravdo.toml [board]`).
-  Labels: `P0`..`P3`, `size-S/M/L`, `lane-*`, `needs-decision` (waits on the human), `review-debt`
+  Labels: `P0`..`P3`, `size-S/M/L`, `lane-*`, `needs-decision` (waits on the human), `playtest-debt`
   (Done, but a human still has to judge something). Follow-ups get acceptance criteria and a
   milestone (`-m m-N`); `ready` fails on a task without them. Don't hand-edit ids.
 
@@ -71,3 +71,10 @@ Project charter, lessons and vision live in `docs/`; they are not worker prerequ
 <!-- Rules that belong to this project only: layers, conventions, forbidden patterns, how to
      run and look at the app. Anything outside the ravdo block above is yours; ravdo never
      touches it. -->
+
+- Keep the simulation layer pure: rules and state live in plain scripts with no scene tree, rendering or input access, so they run headless.
+- Keep it deterministic: one seeded random source passed in, a fixed tick, no wall-clock reads; the same seed and inputs give the same result.
+- Keep content as data: items, levels and tuning live in resources or data files, not in code.
+- Presentation reads the simulation and never changes it except through its commands.
+
+A change to feel, look or sound cannot be judged from tests: take a shot with `.ravdo/ravdo shot`, and label the task `playtest-debt` until a human has played it.

@@ -1,0 +1,48 @@
+---
+id: RV-2
+title: '[EN-001] Pinned toolchain and green baseline'
+status: To Do
+assignee: []
+created_date: '2026-12-23 19:26'
+labels:
+  - P0
+  - size-M
+  - lane-infra
+milestone: m-1
+dependencies:
+  - RV-1
+priority: high
+type: chore
+ordinal: 2000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+## Objective
+A developer can set up the tools and get a real passing check on a minimal Godot project.
+
+## Why (user value)
+Every later task relies on a check that actually runs.
+
+## Scope
+Setup command for GdUnit4 (checksum verified) and gdtoolkit; instructions for installing Godot; `project.godot` with an empty main scene; one real simulation test; ignore rules for `.godot/`, `addons/gdUnit4/` and build output; keep Godot from importing `reports/`.
+
+## Out of scope
+Gameplay, art, CI. Installing Godot on the human's machine needs their approval.
+
+## Verification
+Run setup from a clean clone. Break the test on purpose to prove check fails, then restore it.
+
+## Decisions
+ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 `.ravdo/ravdo setup` installs the pinned GdUnit4 and gdtoolkit versions and verifies the GdUnit4 checksum
+- [ ] #2 Godot 4.7.2 is confirmed to run the GdUnit4 suite, or the fallback is used and the research note updated
+- [ ] #3 A deliberately failing test makes check fail
+- [ ] #4 The smoke command starts the project headless without errors
+- [ ] #5 `.ravdo/ravdo check --jobs 4` prints All checks passed.
+<!-- AC:END -->

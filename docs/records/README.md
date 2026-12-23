@@ -6,6 +6,7 @@ when to write one: `docs/process/records.md`.
 
 ## Architecture decisions
 
+- [ADR-0001: Stack and layers](adr/0001-stack-and-layers.md) (accepted)
 
 
 ## Change decisions

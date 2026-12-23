@@ -1,5 +1,5 @@
 # ravdo project settings. Defaults and every key: .ravdo/lib/ravdo/config.py.
-# Preset: generic (defaults < preset < your answers).
+# Preset: godot (defaults < preset < your answers).
 
 
 [ravdo]
@@ -9,23 +9,37 @@ protocol = 1
 [project]
 name = "ravdo-volleyball"
 prefix = "RV"
-kind = "app"
-stack = "generic"
+kind = "game"
+stack = "godot"
 agents = ["claude", "codex"]
 spelling = "off"
 
 # The project's own commands; `.ravdo/ravdo check` runs lint and test (empty ones are skipped).
 [commands]
-format = ""
-lint = ""
-test = ""
+format = "sh .ravdo/presets/godot/godot-tool format"
+lint = "sh .ravdo/presets/godot/godot-tool lint"
+test = "sh .ravdo/presets/godot/godot-tool test"
+run = "sh .ravdo/presets/godot/godot-tool run"
+shot = "sh .ravdo/presets/godot/godot-tool shot"
+smoke = "sh .ravdo/presets/godot/godot-tool smoke"
 
 [board]
 backend = "backlog-md"
+lanes = ["game", "art", "infra", "human"]
 
 [board.roadmap_categories]
+GP = "gameplay"
+UX = "interface and feedback"
+AR = "art"
+AU = "audio"
+CT = "content"
+AC = "accessibility"
+DS = "design"
 EN = "engineering"
 HU = "human check"
+
+[gates]
+debt_label = "playtest-debt"
 
 [policy]
 base_branch = "main"
