@@ -4,6 +4,7 @@ title: '[HU-003] Approve and publish the first release'
 status: To Do
 assignee: []
 created_date: '2026-12-23 19:26'
+updated_date: '2026-12-23 20:33'
 labels:
   - P2
   - size-S
@@ -47,3 +48,9 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 - [ ] #2 The GitHub Actions check has passed on the published repository
 - [ ] #3 A player can get and start the game from the public page
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: the repository is at osxi/ravdo-volleyball and stays private for now, by the human's decision. Before it goes public: ravdo v0.4.0 is released, and .ravdo/ here is upgraded to it. The human has nothing sensitive in ravdo; the wait is so that people see the improved version. An independent review of all commits found no other blocker. After the upgrade, review the new commits again and ask the human before changing visibility.
+<!-- SECTION:NOTES:END -->
