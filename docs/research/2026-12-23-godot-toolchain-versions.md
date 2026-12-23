@@ -15,8 +15,9 @@ Date: 2026-12-23
 - GdUnit4 lists 6.2.x as compatible with Godot 4.5 through 4.7.1. Neither 4.7.2 nor 4.8 is listed.
 - Its unreleased 7.0.0 branch lists a 4.8 development build.
 
-**Not verified.** Nothing was installed or run. Godot 4.7.2 with GdUnit4 6.2.3 is expected to work
-because 4.7.2 is a patch release, but the toolchain task must confirm it. 4.7.1 is the fallback.
+**Verified in RV-2 (2026-12-23).** Godot 4.7.2 imports the project and runs the GdUnit4 6.2.3 suite
+headless on macOS (Apple silicon). gdtoolkit 4.8.0 lints and formats the code. The 4.7.1 fallback
+is not needed. Windows and Linux have not been tried.
 
 **Sources.** GitHub releases and repository metadata for `godotengine/godot`,
 `godot-gdunit-labs/gdUnit4` and `Scony/godot-gdscript-toolkit`; the GdUnit4 README compatibility

@@ -8,3 +8,9 @@ reports/
 backlog/.roadmap-create.lock
 /.ravdo/**/__pycache__/
 # ravdo:end
+
+# Godot and development tools
+.godot/
+.venv/
+addons/gdUnit4/
+build/

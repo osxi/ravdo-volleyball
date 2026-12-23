@@ -16,12 +16,13 @@ spelling = "off"
 
 # The project's own commands; `.ravdo/ravdo check` runs lint and test (empty ones are skipped).
 [commands]
-format = "sh .ravdo/presets/godot/godot-tool format"
-lint = "sh .ravdo/presets/godot/godot-tool lint"
-test = "sh .ravdo/presets/godot/godot-tool test"
-run = "sh .ravdo/presets/godot/godot-tool run"
-shot = "sh .ravdo/presets/godot/godot-tool shot"
-smoke = "sh .ravdo/presets/godot/godot-tool smoke"
+setup = "sh tools/dev.sh setup"
+format = "sh tools/dev.sh format"
+lint = "sh tools/dev.sh lint"
+test = "sh tools/dev.sh test"
+run = "sh tools/dev.sh run"
+shot = "sh tools/dev.sh shot"
+smoke = "sh tools/dev.sh smoke"
 
 [board]
 backend = "backlog-md"

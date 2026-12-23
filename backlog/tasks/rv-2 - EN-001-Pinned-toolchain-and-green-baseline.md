@@ -1,9 +1,11 @@
 ---
 id: RV-2
 title: '[EN-001] Pinned toolchain and green baseline'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-23 19:26'
+updated_date: '2026-12-23 19:28'
 labels:
   - P0
   - size-M
@@ -46,3 +48,9 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 - [ ] #4 The smoke command starts the project headless without errors
 - [ ] #5 `.ravdo/ravdo check --jobs 4` prints All checks passed.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Pinned setup script (GdUnit4 by checksum, gdtoolkit in a project venv). 2. Minimal Godot project and ignore rules. 3. Failing simulation test, then the smallest code to pass. 4. Prove check fails on a broken test; verify from a clean clone.
+<!-- SECTION:PLAN:END -->
