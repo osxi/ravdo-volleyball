@@ -1,5 +1,5 @@
 # Runs the same commands as a developer's machine: setup, check and smoke. After a successful
-# check of main, also replaces the download that the README links to.
+# check of main, also replaces the downloads that the README links to.
 name: check
 
 on:
@@ -50,6 +50,7 @@ jobs:
 
       - run: sh .github/install-godot.sh
       - run: sh tools/build.sh
+      - run: sh .github/try-linux-build.sh
       - run: sh .github/publish-build.sh
         env:
           GH_TOKEN: ${{ github.token }}

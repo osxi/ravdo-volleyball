@@ -5,6 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-23 20:22'
+updated_date: '2026-12-23 20:23'
 labels:
   - P1
   - size-S
@@ -41,8 +42,15 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The README links to a file that needs no GitHub account once the repository is public
-- [ ] #2 Only a successful check of main replaces the file
+- [ ] #1 The README links to macOS, Windows and Linux files that need no GitHub account once the repository is public
+- [ ] #2 Only a successful check of main replaces the files
 - [ ] #3 Only the publishing job can write to the repository
-- [ ] #4 The published file was downloaded through the link and its signature verified
+- [ ] #4 The published files were downloaded through the links, and the macOS signature verified
+- [ ] #5 The Linux build starts on GitHub before it is published
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: the human asked to include the Windows and Linux builds. This replaces the scope note that left them out. The README says nobody has tried them yet.
+<!-- SECTION:NOTES:END -->
