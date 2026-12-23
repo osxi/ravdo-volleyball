@@ -1,12 +1,13 @@
 ---
 id: RV-15
 title: '[HU-003] Approve and publish the first release'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-23T19:26:00Z'
-updated_date: '2026-12-23T23:12:48Z'
+updated_date: '2026-12-23T23:15:19Z'
 field_updated_at:
-  content: '2026-12-23T23:12:48.279Z'
+  content: '2026-12-23T23:15:19.955Z'
+  status: '2026-12-23T23:15:19.955Z'
 labels:
   - P2
   - size-S
@@ -23,6 +24,10 @@ ordinal: 15000
 workflow_history:
   - at: '2026-12-23T23:12:48Z'
     checked: {ac: [1]}
+  - at: '2026-12-23T23:15:19Z'
+    from: To Do
+    status: Done
+    checked: {ac: [2, 3]}
 ---
 
 ## Description
@@ -50,8 +55,8 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The human has approved the repository location, visibility and release contents
-- [ ] #2 The GitHub Actions check has passed on the published repository
-- [ ] #3 A player can get and start the game from the public page
+- [x] #2 The GitHub Actions check has passed on the published repository
+- [x] #3 A player can get and start the game from the public page
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -63,3 +68,9 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 
 2026-12-23: the independent review of the new commits found no blocker, the human approved, and the repository is now public. Secret scanning with push protection, private vulnerability reporting and approval for outside contributors' workflow runs are on. Still to do: a passing check on the public repository, protection for main, and a test of the download links without a login.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The repository is public with the human's approval. The check passed on a2b1ba9, main is protected (check required, no force pushes or deletion; the owner can still push directly), and all three downloads work without a login. The macOS download was started without a window. The Windows build has still never been started.
+<!-- SECTION:FINAL_SUMMARY:END -->
