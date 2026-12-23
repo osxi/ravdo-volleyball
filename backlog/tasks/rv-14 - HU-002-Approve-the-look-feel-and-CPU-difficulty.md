@@ -1,10 +1,10 @@
 ---
 id: RV-14
 title: '[HU-002] Approve the look, feel and CPU difficulty'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-23 19:26'
-updated_date: '2026-12-23 20:11'
+updated_date: '2026-12-23 20:18'
 labels:
   - P1
   - size-S
@@ -50,8 +50,8 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The human has approved or commented on controls, difficulty, art and sound
-- [ ] #2 Requested changes are filed as tasks
+- [x] #1 The human has approved or commented on controls, difficulty, art and sound
+- [x] #2 Requested changes are filed as tasks
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -62,4 +62,12 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 Also covers RV-13 criterion 4: unzip build/dist/ravdo-volleyball-macos.zip (made by sh tools/build.sh), open the app and play one match to the result screen.
 
 2026-12-23: the human played the game with .ravdo/ravdo run and said it "feels and looks great". No changes requested. This covers RV-3, RV-6 and RV-7. Not mentioned yet: CPU difficulty (RV-5), sound (RV-9) and a match in the exported macOS app (RV-13 criterion 4).
+
+2026-12-23: the human found the CPU "impossibly difficult" and chose to keep it that way, so do not soften the cpu_ values in game/tuning.tres without asking. Sound is "great". The exported macOS app "works fine". No changes requested, so there are no follow-up tasks.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The human approved the feel, look, sound and CPU difficulty as they are.
+<!-- SECTION:FINAL_SUMMARY:END -->
