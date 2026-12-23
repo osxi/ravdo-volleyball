@@ -14,7 +14,7 @@ Download the newest build that passed every check:
 
 | System | Download | Tried by a person? |
 | --- | --- | --- |
-| macOS | [ravdo-volleyball-macos.zip](https://github.com/osxi/ravdo-volleyball/releases/download/latest-build/ravdo-volleyball-macos.zip) | Yes |
+| macOS | [ravdo-volleyball-macos.zip](https://github.com/osxi/ravdo-volleyball/releases/download/latest-build/ravdo-volleyball-macos.zip) | Yes, an earlier build |
 | Windows (64-bit Intel/AMD) | [ravdo-volleyball-windows.zip](https://github.com/osxi/ravdo-volleyball/releases/download/latest-build/ravdo-volleyball-windows.zip) | Not yet |
 | Linux (64-bit Intel/AMD) | [ravdo-volleyball-linux.zip](https://github.com/osxi/ravdo-volleyball/releases/download/latest-build/ravdo-volleyball-linux.zip) | Not yet |
 
