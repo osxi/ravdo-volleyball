@@ -126,7 +126,7 @@ smoke)
 shot)
 	need_godot
 	import_project
-	strict preset shot "$@"
+	strict "$GODOT" --path . --fixed-fps 60 --disable-vsync --script res://tools/shot.gd "$@"
 	;;
 run)
 	need_godot

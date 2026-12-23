@@ -19,6 +19,7 @@ Playing the game needs only step 1: open the project in Godot and press Play.
 | `.ravdo/ravdo test` | Runs the tests without a window |
 | `.ravdo/ravdo lint` | Checks style and formatting |
 | `.ravdo/ravdo format` | Formats the code |
+| `.ravdo/ravdo shot` | Plays a scripted match in a window and saves a picture of each screen to `reports/shot/` |
 | `.ravdo/ravdo smoke` | Starts the game without a window and fails on any Godot error |
 | `.ravdo/ravdo check` | Runs everything required before a commit |
 

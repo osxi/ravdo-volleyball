@@ -26,6 +26,18 @@ move_down={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":83), Object(InputEventKey,"physical_keycode":4194322)]
 }
+confirm={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":4194309), Object(InputEventKey,"physical_keycode":4194310), Object(InputEventKey,"physical_keycode":32)]
+}
+pause={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":80), Object(InputEventKey,"physical_keycode":4194305)]
+}
+quit={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":81)]
+}
 
 [physics]
 
