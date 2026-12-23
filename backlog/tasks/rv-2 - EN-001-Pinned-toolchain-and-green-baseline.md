@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-23 19:26'
-updated_date: '2026-12-23 19:28'
+updated_date: '2026-12-23 19:31'
 labels:
   - P0
   - size-M
@@ -54,3 +54,9 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 <!-- SECTION:PLAN:BEGIN -->
 1. Pinned setup script (GdUnit4 by checksum, gdtoolkit in a project venv). 2. Minimal Godot project and ignore rules. 3. Failing simulation test, then the smallest code to pass. 4. Prove check fails on a broken test; verify from a clean clone.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: setup, check, smoke and shot verified from a clean clone; the game also starts without setup. Bad checksum, failing test, type error, runtime error, bad formatting and a lint violation each fail as intended. Waiting on the human: regex (a gdtoolkit dependency) is Apache-2.0 AND CNRI-Python, and CNRI-Python is not on the license allowlist.
+<!-- SECTION:NOTES:END -->
