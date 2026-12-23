@@ -1,9 +1,11 @@
 ---
 id: RV-12
 title: '[EN-003] README, contributor guide and license'
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-23 19:26'
+updated_date: '2026-12-23 20:06'
 labels:
   - P1
   - size-S
@@ -44,9 +46,21 @@ ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The README explains how to play, run and test the game
-- [ ] #2 The architecture document matches the code and shows how to add another controller
-- [ ] #3 `LICENSE` holds the MIT text with the approved copyright holder
-- [ ] #4 Every documented command was run from a clean clone
-- [ ] #5 `.ravdo/ravdo check --jobs 4` prints All checks passed.
+- [x] #1 The README explains how to play, run and test the game
+- [x] #2 The architecture document matches the code and shows how to add another controller
+- [x] #3 `LICENSE` holds the MIT text with the approved copyright holder
+- [x] #4 Every documented command was run from a clean clone
+- [x] #5 `.ravdo/ravdo check --jobs 4` prints All checks passed.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-23: every documented command was run from a clean clone on macOS, and the architecture example was run as written.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+README with a generated screenshot, contributor guide, architecture guide with a tested example, and the MIT license.
+<!-- SECTION:FINAL_SUMMARY:END -->

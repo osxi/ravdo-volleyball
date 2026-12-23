@@ -18,3 +18,4 @@ when to write one: `docs/process/records.md`.
 
 - [CIR-0001: Toolchain and green baseline](cir/0001-toolchain-and-green-baseline.md)
 - [CIR-0002: First playable slice with generated art and sound](cir/0002-first-playable-slice-with-generated-art-and-sound.md)
+- [CIR-0003: Release preparation: CI, builds and documents](cir/0003-release-preparation-ci-builds-and-documents.md)

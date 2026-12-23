@@ -8,10 +8,12 @@ const TRAIL_LENGTH := 42
 const FLASH_SECONDS := 0.25
 const COURT_DASH := 14.0
 
+## Recent ball positions, newest first.
+var trail: Array[Vector2] = []
+
 var _match: SimMatch
 var _ball_before: Vector2
 var _paddles_before: Array[float] = [0.0, 0.0]
-var _trail: Array[Vector2] = []
 var _trail_color := Palette.BALL
 ## Seconds of brightness left after each player's last hit.
 var _flash: Array[float] = [0.0, 0.0]
@@ -35,9 +37,11 @@ func remember() -> void:
 	_ball_before = _match.ball_position
 	for side: int in SimMatch.Player.values():
 		_paddles_before[side] = _match.paddles[side].y
-	_trail.push_front(_match.ball_position)
-	if _trail.size() > TRAIL_LENGTH:
-		_trail.pop_back()
+	# A ball at rest (paused, or waiting for the serve) must not fill its own trail.
+	if trail.is_empty() or trail[0] != _match.ball_position:
+		trail.push_front(_match.ball_position)
+	if trail.size() > TRAIL_LENGTH:
+		trail.pop_back()
 
 
 func react(event: SimEvent) -> void:
@@ -51,7 +55,7 @@ func react(event: SimEvent) -> void:
 
 ## Forgets the trail, so the ball does not streak across the court when it is put back.
 func _start_trail() -> void:
-	_trail.clear()
+	trail.clear()
 	_trail_color = Palette.BALL
 	_ball_before = _match.ball_position
 
@@ -99,11 +103,11 @@ func _draw_paddle(side: SimMatch.Player, y: float) -> void:
 func _draw_trail(ball: Vector2) -> void:
 	var radius := _match.tuning.ball_radius
 	var newer := ball
-	for i in _trail.size():
+	for i in trail.size():
 		var fade := 1.0 - float(i) / TRAIL_LENGTH
 		var color := Color(_trail_color, 0.55 * fade * fade)
-		draw_line(newer, _trail[i], color, 2.0 * radius * lerpf(0.15, 0.9, fade))
-		newer = _trail[i]
+		draw_line(newer, trail[i], color, 2.0 * radius * lerpf(0.15, 0.9, fade))
+		newer = trail[i]
 
 
 func _draw_ball(ball: Vector2) -> void:

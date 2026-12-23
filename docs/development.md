@@ -22,8 +22,9 @@ Playing the game needs only step 1: open the project in Godot and press Play.
 | `.ravdo/ravdo shot` | Plays a scripted match in a window and saves a picture of each screen to `reports/shot/` |
 | `.ravdo/ravdo smoke` | Starts the game without a window and fails on any Godot error |
 | `.ravdo/ravdo check` | Runs everything required before a commit |
+| `sh tools/build.sh` | Builds the game for three systems (see below) |
 
-These call `tools/dev.sh`, which also holds the pinned versions.
+The `.ravdo/ravdo` commands call `tools/dev.sh`, which also holds the pinned versions.
 
 ## Builds
 
