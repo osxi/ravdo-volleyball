@@ -1,0 +1,48 @@
+---
+id: RV-16
+title: '[EN-005] Download link for the latest build'
+status: In Progress
+assignee:
+  - '@claude'
+created_date: '2026-12-23 20:22'
+labels:
+  - P1
+  - size-S
+  - lane-infra
+milestone: m-4
+dependencies:
+  - RV-13
+priority: high
+type: feature
+ordinal: 16000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+## Objective
+A visitor can download the newest working build from the README.
+
+## Why (user value)
+Playing should not require installing Godot.
+
+## Scope
+After a successful check of main, the workflow builds the game and replaces the macOS file on a `latest-build` release. The README links to it.
+
+## Out of scope
+Windows and Linux downloads until someone has tried them, signing, versioned releases.
+
+## Verification
+Push, watch the workflow, download the file through the link and verify it.
+
+## Decisions
+ADR-0001: `docs/records/adr/0001-stack-and-layers.md`
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The README links to a file that needs no GitHub account once the repository is public
+- [ ] #2 Only a successful check of main replaces the file
+- [ ] #3 Only the publishing job can write to the repository
+- [ ] #4 The published file was downloaded through the link and its signature verified
+<!-- AC:END -->
