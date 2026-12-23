@@ -38,7 +38,8 @@ Or run the game from source, on any of these systems:
 | M | Mute |
 | Q | Quit, from any screen except a running match |
 
-Where the ball meets your line decides its angle, and every hit makes it faster.
+Where the ball meets your line decides its angle, and every hit makes it faster, up
+to a top speed.
 
 To make these builds yourself, see [docs/development.md](docs/development.md#builds).
 
@@ -64,4 +65,5 @@ With Python 3.11 or newer installed and `godot` on your PATH:
 
 ## License
 
-[MIT](LICENSE). [CREDITS.md](CREDITS.md) lists the engine and the development tools.
+[MIT](LICENSE). [CREDITS.md](CREDITS.md) lists the engine, the development tools and the code that
+comes from other projects under their own licenses.

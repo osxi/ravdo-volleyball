@@ -1,5 +1,6 @@
 // Small value-noise helpers shared by the backdrop shaders.
 
+// Adapted from "Hash without Sine" by David Hoskins, MIT: licenses/hash-without-sine.txt
 float hash31(vec3 p) {
 	p = fract(p * vec3(0.1031, 0.1030, 0.0973));
 	p += dot(p, p.yxz + 33.33);

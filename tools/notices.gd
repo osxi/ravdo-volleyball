@@ -5,6 +5,8 @@ extends SceneTree
 
 func _initialize() -> void:
 	var file := FileAccess.open(OS.get_cmdline_user_args()[0], FileAccess.WRITE)
+	file.store_line("This game contains code from the project below.\n")
+	file.store_line(FileAccess.get_file_as_string("res://licenses/hash-without-sine.txt"))
 	file.store_line("This game uses Godot Engine, under this license:\n")
 	file.store_line(Engine.get_license_text())
 	file.store_line("Godot Engine includes the third-party components below.\n")

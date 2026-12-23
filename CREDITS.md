@@ -2,6 +2,13 @@
 
 The game is made with [Godot Engine](https://godotengine.org) 4.7.2 (MIT).
 
+## Code from other projects
+
+| Where | From | License |
+| --- | --- | --- |
+| `hash31` in `game/view/backdrop/noise.gdshaderinc` | [Hash without Sine](https://www.shadertoy.com/view/4djSRW) by David Hoskins | [MIT](licenses/hash-without-sine.txt) |
+| `.ravdo/` (development workflow, not part of the game) | ravdo 0.2.0 by osxi | [MIT](licenses/ravdo.txt) |
+
 ## Development tools
 
 `.ravdo/ravdo setup` downloads these. They are not committed to this repository.
