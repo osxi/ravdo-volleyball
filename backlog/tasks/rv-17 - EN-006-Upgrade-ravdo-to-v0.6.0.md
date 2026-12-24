@@ -1,9 +1,15 @@
 ---
 id: RV-17
 title: '[EN-006] Upgrade ravdo to v0.6.0'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-24T22:08:38Z'
+updated_date: '2026-12-24T22:15:56Z'
+field_updated_at:
+  status: '2026-12-24T22:15:56.447Z'
+  assignee: '2026-12-24T22:15:56.447Z'
+  content: '2026-12-24T22:15:56.447Z'
 labels:
   - P2
   - size-S
@@ -18,6 +24,9 @@ ordinal: 17000
 workflow_history:
   - at: '2026-12-24T22:08:38Z'
     status: To Do
+  - at: '2026-12-24T22:15:56Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -57,3 +66,13 @@ None needed for the upgrade. ADR-0001 (`docs/records/adr/0001-stack-and-layers.m
 - [ ] #4 Git tracks only ravdo's three pin files in `.ravdo/`, and setup and the full check pass in a fresh clone with an empty ravdo cache
 - [ ] #5 After an approved push, the check and publish-build jobs pass on main and the three README downloads still work
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Upgrade to v0.6.0; run doctor, check --full, smoke and shot; compare pictures.
+2. Update the version in CREDITS.md.
+3. Pin the framework in its own commit and verify the pin against the release.
+4. Correct CREDITS.md and docs/development.md for the pin.
+5. Test a fresh clone with an empty ravdo cache.
+<!-- SECTION:PLAN:END -->
