@@ -1,0 +1,59 @@
+---
+id: RV-17
+title: '[EN-006] Upgrade ravdo to v0.6.0'
+status: To Do
+assignee: []
+created_date: '2026-12-24T22:08:38Z'
+labels:
+  - P2
+  - size-S
+  - lane-infra
+milestone: m-1
+dependencies: []
+references:
+  - https://github.com/osxi/ravdo/releases/tag/v0.6.0
+priority: medium
+type: chore
+ordinal: 17000
+workflow_history:
+  - at: '2026-12-24T22:08:38Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+## Objective
+The project runs on ravdo v0.6.0 (now v0.5.1), and the checks, the game and the downloads still work.
+
+## Why (user value)
+Contributors get faster commands and checks that say what they did not check. The project can also stop tracking ravdo's own files (183 today), which hide the game code in this engineering sample.
+
+## Scope
+- Run `.ravdo/ravdo upgrade --check`, `.ravdo/ravdo upgrade --to v0.6.0`, then `.ravdo/ravdo doctor`. The project is already on v0.5.1. No `ravdo.toml` key changed and no migration is needed.
+- Expected in the upgrade: git stops tracking the record links in `backlog/decisions/` and `backlog/docs/` (they stay on disk).
+- Since v0.5.1 `doctor` exits 1 when a preset tool or the GdUnit4 addon is missing. Run `.ravdo/ravdo setup` first in a new clone.
+- Update the ravdo version in `CREDITS.md`, and regenerate the records index if `records check` asks for it.
+- Once the upgrade is committed and checked, run `.ravdo/ravdo framework pin` as its own commit. Correct the `.ravdo/` row in `CREDITS.md`, and say in `docs/development.md` that the first ravdo command in a new clone needs the network. `tools/dev.sh` uses a path in `.ravdo/`, so it must be started through `.ravdo/ravdo`, as CI does today.
+
+## Out of scope
+A private workflow repository, a CI cache for the pinned files, rewriting git history, game changes.
+
+## Verification
+`doctor`, `check --full`, `smoke` and `shot` (look at the pictures). After the pin, also run `setup` and `check --full` in a fresh clone with `RAVDO_CACHE` set to an empty folder. Pushing is public and replaces the downloads: ask the human first, then watch both CI jobs.
+
+## Decisions
+None needed for the upgrade. ADR-0001 (`docs/records/adr/0001-stack-and-layers.md`) is not affected.
+
+## Open questions
+- [x] Also run `framework pin`, so that git tracks three ravdo files in place of about 180? Recommended: yes, it keeps the public repository about the game. The cost: the first ravdo command for a version on a machine, and each CI job that runs ravdo, fetches it from GitHub; an upgrade diff shows a checksum, not code. Git history does not get smaller. `framework commit` undoes it. Answer (2026-12-24, the human): yes, include the pin.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 `.ravdo/ravdo version` reports 0.6.0 and `doctor` reports no problems
+- [ ] #2 `check --full`, `smoke` and `shot` pass after the upgrade, and the pictures look the same as before
+- [ ] #3 `CREDITS.md` names ravdo 0.6.0
+- [ ] #4 Git tracks only ravdo's three pin files in `.ravdo/`, and setup and the full check pass in a fresh clone with an empty ravdo cache
+- [ ] #5 After an approved push, the check and publish-build jobs pass on main and the three README downloads still work
+<!-- AC:END -->
