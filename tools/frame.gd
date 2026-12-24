@@ -6,7 +6,6 @@ extends SceneTree
 const SOURCE := "reports/shot/3-hit.png"
 const OUTPUT := "docs/images/match.png"
 
-const TITLE := "ravdo-volleyball"
 const TITLE_SIZE := 20
 const TITLE_COLOR := Color("c3c5ce")
 const BAR_HEIGHT := 46
@@ -75,7 +74,7 @@ func _title_bar(width: int) -> Image:
 	background.size = viewport.size
 	viewport.add_child(background)
 	var title := Label.new()
-	title.text = TITLE
+	title.text = ProjectSettings.get_setting("application/config/name")
 	title.size = viewport.size
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
