@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-24T22:08:38Z'
-updated_date: '2026-12-24T22:15:56Z'
+updated_date: '2026-12-24T22:18:50Z'
 field_updated_at:
   status: '2026-12-24T22:15:56.447Z'
   assignee: '2026-12-24T22:15:56.447Z'
-  content: '2026-12-24T22:15:56.447Z'
+  content: '2026-12-24T22:18:50.707Z'
 labels:
   - P2
   - size-S
@@ -27,6 +27,8 @@ workflow_history:
   - at: '2026-12-24T22:15:56Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-24T22:18:50Z'
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -60,10 +62,10 @@ None needed for the upgrade. ADR-0001 (`docs/records/adr/0001-stack-and-layers.m
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `.ravdo/ravdo version` reports 0.6.0 and `doctor` reports no problems
-- [ ] #2 `check --full`, `smoke` and `shot` pass after the upgrade, and the pictures look the same as before
-- [ ] #3 `CREDITS.md` names ravdo 0.6.0
-- [ ] #4 Git tracks only ravdo's three pin files in `.ravdo/`, and setup and the full check pass in a fresh clone with an empty ravdo cache
+- [x] #1 `.ravdo/ravdo version` reports 0.6.0 and `doctor` reports no problems
+- [x] #2 `check --full`, `smoke` and `shot` pass after the upgrade, and the pictures look the same as before
+- [x] #3 `CREDITS.md` names ravdo 0.6.0
+- [x] #4 Git tracks only ravdo's three pin files in `.ravdo/`, and setup and the full check pass in a fresh clone with an empty ravdo cache
 - [ ] #5 After an approved push, the check and publish-build jobs pass on main and the three README downloads still work
 <!-- AC:END -->
 
@@ -76,3 +78,16 @@ None needed for the upgrade. ADR-0001 (`docs/records/adr/0001-stack-and-layers.m
 4. Correct CREDITS.md and docs/development.md for the pin.
 5. Test a fresh clone with an empty ravdo cache.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- `version` is 0.6.0 and `doctor` ends with "doctor: clean". It still notes that the worker sandbox is tested on Linux only; that setting was left alone.
+- `check --full` ended with "All checks passed." and `smoke` and `shot` exited 0, both after the upgrade and after the pin. `shot` still prints its known warning about 2 leaked ObjectDB instances.
+- Pictures before and after: title and rally are byte-identical. In the hit, point, paused and result pictures only the spark directions differ; `game/view/effects.gd` draws them from an unseeded random source.
+- The record links left git and stay on disk. The records index needed no change.
+- The pin has a version and a sha256 and no commit. The checksum and `.ravdo/ravdo` match a separate clone of the v0.6.0 release. Git tracks three files in `.ravdo/`.
+- In a fresh clone with an empty `RAVDO_CACHE`, `setup` fetched ravdo, then `check --full` and `smoke` passed (macOS).
+- `tools/build.sh` built all three zips in a clone where no ravdo command had run, so the publish-build job needs nothing else from `.ravdo/`. The workflow file is unchanged.
+- Open: criterion 5 (push, both CI jobs, the README downloads).
+<!-- SECTION:NOTES:END -->
