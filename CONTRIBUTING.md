@@ -20,8 +20,9 @@ before starting on a large feature.
 - Numbers that shape play belong in `game/tuning.tres`.
 - Art and sound are generated. Please do not add image, model or audio files to the game.
 - New dependencies need an MIT, Apache-2.0 or BSD license and a line in `CREDITS.md`.
-- Do not commit screenshots. `docs/images/match.png` is the one exception; replace it with a
-  picture from `reports/shot/` when the look changes.
+- Do not commit screenshots. `docs/images/match.png` is the one exception. When the look changes,
+  remake it with `.ravdo/ravdo shot`, then `sh tools/dev.sh frame`; see
+  [docs/development.md](docs/development.md#readme-picture).
 
 ## How the project is run
 

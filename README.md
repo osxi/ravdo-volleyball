@@ -2,7 +2,7 @@
 
 Two glowing lines, one ball and an orbital space station. Beat the CPU to three points.
 
-![A rally in front of a generated planet, nebula and space station](docs/images/match.png)
+![The game in a desktop window: a rally in front of a generated planet, nebula and space station](docs/images/match.png)
 
 It is a small, complete [Godot](https://godotengine.org) game, written as an engineering sample:
 the rules run and are tested without a window, and every star, planet, station part and sound is

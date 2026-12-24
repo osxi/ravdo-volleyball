@@ -1,5 +1,5 @@
 #!/bin/sh
-# Project commands behind .ravdo/ravdo: sh tools/dev.sh setup|format|lint|test|smoke|run|shot
+# Project commands behind .ravdo/ravdo: sh tools/dev.sh setup|format|lint|test|smoke|run|shot|frame
 # Adds pinned tools, a fresh Godot import and stricter failures to ravdo's Godot preset script.
 # Set GODOT to use a Godot binary that is not on PATH as "godot".
 set -eu
@@ -128,13 +128,19 @@ shot)
 	import_project
 	strict "$GODOT" --path . --fixed-fps 60 --disable-vsync --script res://tools/shot.gd "$@"
 	;;
+# Draws a window around a picture from shot: frame [source] [output]
+frame)
+	need_godot
+	import_project
+	strict "$GODOT" --path . --script res://tools/frame.gd -- "$@"
+	;;
 run)
 	need_godot
 	import_project
 	preset run "$@"
 	;;
 *)
-	echo "usage: tools/dev.sh setup|format|lint|test|smoke|run|shot [args]" >&2
+	echo "usage: tools/dev.sh setup|format|lint|test|smoke|run|shot|frame [args]" >&2
 	exit 2
 	;;
 esac
