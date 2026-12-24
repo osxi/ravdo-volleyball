@@ -4,7 +4,7 @@ Subclass `Board`, override the verbs your board supports and end the file with `
 The file is then a complete `ravdo-board-<name>` executable, and `./my-board --conformance`
 runs the conformance suite against it. Raise `Failure("message")` to refuse a call.
 
-    sys.path.insert(0, os.path.join(os.environ.get("RAVDO_ROOT", "."), ".ravdo", "lib"))
+    sys.path.insert(0, os.path.join(os.environ.get("RAVDO_CODE_ROOT", "."), ".ravdo", "lib"))
     from ravdo.board_sdk import Board, serve
 
     class MyBoard(Board):

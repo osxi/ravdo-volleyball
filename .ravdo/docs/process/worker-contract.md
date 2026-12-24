@@ -40,9 +40,11 @@ Rules:
   suites one at a time to find the one that does.
 - Test first: capture the failing test (RED), then make it pass. Say so if you could not.
 - Run the full test (`test --full`) for any suite near a behavior change, not only the fast one.
-- Finish with `format`, then the fast `check --jobs 4`, until it prints All checks passed. Read
-  the result line; do not claim a pass you did not see. After two runs in a row that fail only
-  on time budgets, hand off and say so: the coordinator's full check is the gate.
+- Finish with `format`, then the fast `check --jobs 4`, until its last line is `All checks passed.`
+  or starts with `Checks passed;`. Hand off with either and copy the line into the handoff. The
+  second names jobs that did nothing: fix that first only when your change is the cause. Read the
+  result line; do not claim a pass you did not see. After two runs in a row that fail only on time
+  budgets, hand off and say so: the coordinator's full check is the gate.
 - Do not edit the task file (notes, criteria, status): the coordinator owns it during the slice.
   Put notes and criteria results in the handoff.
 - Commit on this branch with a clear message, staging files by path (never `git add -A`). Do not push, add remotes, merge to the main
@@ -89,6 +91,8 @@ line and end the file with exactly one HANDOFF COMPLETE after the final commit.
   `policy.max_codex`.
 - A worker in ravdo's OS sandbox gets extra lines: HEAD is detached on purpose, there is no network, and
   the task text is in `reports/`. See [worker sandbox](worker-sandbox.md).
+- With a separate workflow repository a worker gets extra lines: where the board and records are, that
+  it only reads them, and to leave the task id and the branch name out of commit messages.
 - `worker launch` sends the message, into a Herdr pane or to a background process. A worker whose
   process ends with its turn gets one extra line: finish everything, the handoff included, first.
 - If a worker hits a usage limit, apply the provider rules in `delegation.md`: wait and resume.

@@ -353,7 +353,7 @@ def header(name: str) -> str:
 def selected(cfg: config.Config) -> str | None:
     """The preset init recorded in ravdo.toml, if any."""
     try:
-        found = HEADER.search((cfg.root / config.CONFIG_NAME).read_text(encoding="utf-8"))
+        found = HEADER.search((cfg.workflow / config.CONFIG_NAME).read_text(encoding="utf-8"))
     except OSError:
         return None
     return found.group(1) if found else None

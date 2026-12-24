@@ -40,6 +40,8 @@ def checks(s: Suite) -> None:
         out = s.run_jobs([spec("one", "echo hello-one"), spec("two", "echo hello-two >&2")])
         assert out["success"] is True and [j["rc"] for j in out["jobs"]] == [0, 0], out
         assert "hello-one" in s.log("one"), "stdout is not in the log"
+        last = s.log("one").strip().splitlines()[-1]  # where `check` looks for a skip line
+        assert last == "hello-one", f"the log ends with {last!r}, not the job's last line"
         assert "hello-two" in s.log("two"), "stderr is not in the log"
 
     def failing():

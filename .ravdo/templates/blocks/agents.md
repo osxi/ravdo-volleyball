@@ -23,10 +23,11 @@ Everything runs through `.ravdo/ravdo` (project settings: `ravdo.toml`).
 
 ### Finishing
 - `.ravdo/ravdo format`, then `.ravdo/ravdo check --jobs 4` (must exit zero; `All checks passed.`
-  means no jobs were skipped; otherwise the result line names jobs not configured);
+  means every job ran; `Checks passed; ...` names jobs that did nothing. Hand off with either and
+  copy the line; fix the second first only when your change is why a job is named);
   format and lint run first; workers share one machine, so concurrent checks split its CPUs and
   `--jobs N` caps how many jobs run at once. The test command reads either as `RAVDO_JOBS`. The
-  coordinator runs `.ravdo/ravdo check --full` before every merge to main.
+  coordinator runs `.ravdo/ravdo check --full` on the merged result before main moves to it.
 - Read the result line before committing: never chain `check ... | tail && git commit`.
 - Small commits with meaningful messages. Workers never push, add remotes or publish; the
   coordinator pushes according to `ravdo.toml [policy]`.

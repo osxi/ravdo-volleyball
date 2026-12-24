@@ -8,28 +8,29 @@ without a milestone the backend knows, or a problem the backend's validate repor
 """
 
 import sys
-from pathlib import Path
 
 from . import board_backend, open_questions, records
+from .config import Project
 from .taskshape import number, roadmap_id  # noqa: F401  (roadmap_id is part of this module's API)
 
 PRIO = {"high": 0, "medium": 1, "low": 2}
 
 
-def load(root: Path, *, include_drafts: bool = False) -> dict[str, dict]:
+def load(project: Project, *, include_drafts: bool = False) -> dict[str, dict]:
     """Task id (upper case) -> normalized task, archived ones flagged, from the backend."""
     args = ["--drafts"] if include_drafts else []
-    return {t["id"].upper(): t for t in board_backend.for_root(root).call("list", *args)["tasks"]}
+    found = board_backend.for_root(project).call("list", *args)["tasks"]
+    return {t["id"].upper(): t for t in found}
 
 
-def milestones(root: Path) -> set[str]:
+def milestones(project: Project) -> set[str]:
     """The milestone ids the backend knows."""
-    return {m["id"] for m in board_backend.for_root(root).call("milestones")["milestones"]}
+    return {m["id"] for m in board_backend.for_root(project).call("milestones")["milestones"]}
 
 
-def validate(root: Path, *, list_warnings: bool = False) -> list[str]:
+def validate(project: Project, *, list_warnings: bool = False) -> list[str]:
     """Problems only the backend can see (files it cannot read, states it cannot map)."""
-    found = board_backend.for_root(root).call("validate")
+    found = board_backend.for_root(project).call("validate")
     _warnings(found, list_warnings)
     return found["problems"]
 
@@ -48,14 +49,14 @@ def _warnings(found: dict, list_warnings: bool) -> None:
 
 
 def snapshot(
-    root: Path, *, list_warnings: bool = False
+    project: Project, *, list_warnings: bool = False
 ) -> tuple[dict[str, dict], set[str], list[str]]:
     """Tasks, milestone ids and backend problems in one backend call
     (one process for a subprocess backend).
 
     The `snapshot` verb is optional: a backend without it makes three calls instead.
     """
-    backend = board_backend.for_root(root)
+    backend = board_backend.for_root(project)
     try:
         found = backend.call("snapshot")
         tasks = {t["id"].upper(): t for t in found["tasks"]}
@@ -63,7 +64,8 @@ def snapshot(
         _warnings(found, list_warnings)
         return result
     except (board_backend.BackendError, KeyError, TypeError):
-        return load(root), milestones(root), validate(root, list_warnings=list_warnings)
+        tasks, known = load(project), milestones(project)
+        return tasks, known, validate(project, list_warnings=list_warnings)
 
 
 DECISION = "needs-decision"  # waits on the human; listed apart from ready work
@@ -159,9 +161,9 @@ def ready(tasks: dict[str, dict], lane: str | None = None) -> list[dict]:
     return sorted(out, key=lambda t: (PRIO.get(t.get("priority") or "low", 3), number(t["id"])))
 
 
-def main(argv: list[str], root: Path, label: str = DEBT, threshold: int = GATE_DEBT) -> int:
+def main(argv: list[str], project: Project, label: str = DEBT, threshold: int = GATE_DEBT) -> int:
     lane = argv[argv.index("--lane") + 1] if "--lane" in argv else None
-    everything, known, backend_problems = snapshot(root, list_warnings="--warnings" in argv)
+    everything, known, backend_problems = snapshot(project, list_warnings="--warnings" in argv)
     tasks = {k: t for k, t in everything.items() if not t.get("archived")}
     rows = ready(tasks, lane)
     if "--brief" in argv:
@@ -185,7 +187,7 @@ def main(argv: list[str], root: Path, label: str = DEBT, threshold: int = GATE_D
         print(
             "possible fork gate (needs-decision): " + ", ".join(t["id"] for t in pending_decisions)
         )
-    waiting = records.proposed(root)
+    waiting = records.proposed(project)
     for record in waiting:
         location = f" — {record['path']}" if record.get("path") else ""
         print(f"{record['id']} (waiting on the human) {record['title']}{location}")

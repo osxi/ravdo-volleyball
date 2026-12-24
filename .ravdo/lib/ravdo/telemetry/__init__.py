@@ -11,7 +11,7 @@ import uuid
 
 from .. import adapter
 from ..config import Config
-from . import harvest, prices, report, settings, share, store, suggest
+from . import derive, harvest, prices, report, settings, share, store, suggest
 
 USAGE = (
     "usage: ravdo telemetry <command>\n\n"
@@ -19,10 +19,10 @@ USAGE = (
     "                                     git outcomes refresh for every stored task;\n"
     "                                     imports task worktree timings\n"
     "  outcome <ID> <signal> <value> [--attempt N] [--note TEXT] [--jobs a,b]\n"
-    "                                     signals: check_full, corrections, accepted, "
-    "escalated_to,\n"
-    "                                     regression, handoff_complete, merged, "
-    "human_intervention\n"
+    "                                     signals: check_full, check_failures, corrections, "
+    "accepted,\n"
+    "                                     escalated_to, regression, handoff_complete, merged,\n"
+    "                                     human_intervention\n"
     "  coordinator <ID> [--seconds N]     record a slice the coordinator did itself "
     "(excluded from suggest)\n"
     "  prices [--apply]                   propose price changes from the public pages (network)\n"
@@ -36,7 +36,7 @@ USAGE = (
     "  suggest --size S|M|L --category C [--lane X] [--scope project|user]\n"
     "  conformance [name|path]           test the telemetry store profile\n\n"
     f"{store.OVERRIDE}=DIR  keep the bundled jsonl store in DIR, not telemetry/ (tests, CI);\n"
-    "                        a relative DIR is relative to the project root\n"
+    "                        a relative DIR is relative to the folder of ravdo.toml\n"
 )
 
 
@@ -59,6 +59,27 @@ def record_timing(cfg: Config, name: str, secs: float, ok: bool, full: bool = Fa
         )
     except Exception:  # noqa: BLE001
         pass
+
+
+def start_counts(cfg: Config, task: str) -> None:
+    """A launched slice has no corrections and no failed full checks yet. Never raises: without
+    the record `suggest` says that they are unknown."""
+    try:
+        derive.start_counts(store.resolve(cfg), task)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def count(cfg: Config, task: str, signal: str) -> None:
+    """Count one more. Never raises, but says so: a lost count would read as a better slice."""
+    try:
+        derive.count(store.resolve(cfg), task, signal)
+    except Exception as err:  # noqa: BLE001
+        print(
+            f"ravdo: could not count this for {task} ({err}); record the number yourself: "
+            f"{cfg.cli} telemetry outcome {task} {signal} <N>",
+            file=sys.stderr,
+        )
 
 
 def timed(cfg: Config, name: str, full: bool, fn) -> int:
@@ -100,6 +121,8 @@ def command(argv: list[str], cfg: Config, claude=None, codex=None, fetch=None) -
             print(f"imported {imported} timing record(s)")
         if skipped:
             print(f"warning: skipped {skipped} unreadable log line(s)", file=sys.stderr)
+        if problem := cfg_set.base_problem():  # exit 0: `worker finish` must carry on
+            print(f"warning: {problem}", file=sys.stderr)
         return 0
     if cmd == "share":
         return share.main(rest, cfg, db)
@@ -120,6 +143,8 @@ def command(argv: list[str], cfg: Config, claude=None, codex=None, fetch=None) -
             print(f"ravdo: {err}", file=sys.stderr)
             return 2
         db.append(store.OUTCOMES, harvest.outcome_record(task, signal, value, **extra))
+        if (signal, value) == ("check_full", False):  # a later pass replaces the record above
+            derive.count(db, task, "check_failures")
         print(f"{task} {signal} = {json.dumps(value)}")
         return 0
     if cmd == "coordinator" and rest:

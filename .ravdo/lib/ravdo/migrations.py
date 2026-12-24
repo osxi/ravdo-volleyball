@@ -2,7 +2,8 @@
 
 Each `migrations/NNNN_slug.py` under the framework root defines `VERSION` (the release that
 introduces it) and `apply(project: Path) -> None`, which must be safe to run twice. A migration
-runs when old < VERSION <= new, in version order (file name breaks ties).
+runs when old < VERSION <= new, in version order (file name breaks ties). `project` holds
+ravdo.toml, the board and the records: the workflow folder when that is separate (ADR-0009).
 """
 
 import importlib.util
@@ -47,10 +48,11 @@ def pending(root: Path, old: str, new: str) -> list[Migration]:
     return sorted(due, key=lambda m: (versions.parse(m.version), m.id))
 
 
-def run(project: Path, old: str, new: str) -> list[str]:
-    """Apply the pending migrations of project/.ravdo; returns the ids applied, in order."""
+def run(project: Path, old: str, new: str, code: Path | None = None) -> list[str]:
+    """Apply the pending migrations of project/.ravdo; returns the ids applied, in order. With a
+    separate workflow folder that is the `project`, and .ravdo/ is in the `code` checkout."""
     applied = []
-    for migration in pending(project / ".ravdo", old, new):
+    for migration in pending((code or project) / ".ravdo", old, new):
         migration.apply(project)
         applied.append(migration.id)
     return applied

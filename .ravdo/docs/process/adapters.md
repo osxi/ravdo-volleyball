@@ -55,7 +55,8 @@ publish. Unavailable future features do not make doctor fail. Existing plugin/ov
 validation still flags missing configured executables. The one exception to "no probes" is a
 non-bundled board backend: doctor calls its `capabilities` verb and reports a failure.
 
-Doctor also checks that the managed files under `.ravdo/` match `.ravdo/lock.json`, that `ravdo.toml`
+Doctor also checks that the managed files under `.ravdo/` match `.ravdo/lock.json` (or the
+[pin](plugins.md#pinned-framework), whose source it then asks for a newer release), that `ravdo.toml`
 has no unknown keys, and reports (never fails on) a newer release at the lock's source and the
 presence of herdr, claude and codex.
 

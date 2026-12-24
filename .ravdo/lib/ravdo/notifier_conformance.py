@@ -138,9 +138,7 @@ def checks(s):
 
 def run(value, cfg=None):
     cfg = cfg or config.Config(Path.cwd(), config.DEFAULTS)
-    selected = notifier.resolve(
-        config.Config(cfg.root, config.merge(cfg.data, {"worker": {"notifier": value}}))
-    )
+    selected = notifier.resolve(cfg.having({"worker": {"notifier": value}}))
     with tempfile.TemporaryDirectory(prefix="ravdo-notifier-conformance-") as tmp:
         root = Path(tmp).resolve()
         (root / "reports").mkdir()

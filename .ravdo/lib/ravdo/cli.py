@@ -10,9 +10,13 @@ USAGE = """usage: ravdo <command> [args]
   init [dir] [--yes] [--allow-dirty] [--name N] [--prefix AB] [--stack S] [--kind K]
        [--agents A,B] [--push yes|no] [--spelling off|en-US] [--license open|closed]
        [--license-check yes|no] [--allowlist MIT,ISC]
-       [--board-backend NAME] [--changelog PATH]
+       [--board-backend NAME] [--changelog PATH] [--workflow PATH]
                           install ravdo into dir (default .) and commit it; asks on a TTY
+                          (--workflow: keep the workflow in a separate private repository)
   init [dir] --self       set up the ravdo repo itself as a ravdo project
+  workflow external <path> | internal
+                          move the workflow to its own repository, or back (commits in both)
+  instructions            print AGENTS.md and CLAUDE.md, wherever the project keeps them
   upgrade [--check] [--to vX] [--from path|url] [--force] [--sync-agents]
                           move .ravdo/ to a newer release (refuses local edits);
                           --sync-agents re-syncs agent files to [project] agents
@@ -64,16 +68,16 @@ USAGE = """usage: ravdo <command> [args]
 
 def load_config(cmd: str) -> tuple[config.Config | None, int]:
     """(config or None outside a project, 0) or (None, exit code) when ravdo.toml is broken."""
-    root = config.find_root()
-    if root is None:
-        return None, 0
+    found = None
     try:
-        return config.load(root), 0
-    except (tomllib.TOMLDecodeError, OSError) as err:
+        found = config.locate()
+        return (config.load(*found) if found else None), 0
+    except (config.LinkError, tomllib.TOMLDecodeError, OSError) as err:
         builtin = dispatch.BUILTINS.get(cmd)
         if builtin and not builtin.needs_project:
             return None, 0
-        print(f"ravdo: {root / config.CONFIG_NAME}: {err}", file=sys.stderr)
+        where = f"{found[1] / config.CONFIG_NAME}: " if found else ""
+        print(f"ravdo: {where}{err}", file=sys.stderr)
         return None, 1
 
 

@@ -1,15 +1,15 @@
 """Project records into the board's existing path-based records-sync contract.
 
 Stores may provide a local path; otherwise this bridge renders disposable copies under
-reports/records. A missing view is not stale (check passes on a fresh clone; sync writes it).
-Canonical storage and its index remain entirely the store's responsibility.
+reports/records in the workflow root. A missing view is not stale (check passes on a fresh clone;
+sync writes it). Canonical storage and its index remain entirely the store's responsibility.
 """
 
 from . import board_backend
 
 
 def project(store, check: bool) -> dict:
-    root = store.cfg.root
+    root = store.home  # the board reads the paths from here too
     wanted, problems, changes = [], [], 0
     for rec in store.call("list")["records"]:
         view = {key: rec[key] for key in ("kind", "id", "number", "title")}

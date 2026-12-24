@@ -18,6 +18,7 @@ from . import (
     board_backend,
     config,
     lock,
+    pinned,
     presets,
     upgrade,
     versions,
@@ -56,6 +57,15 @@ def integrity_lines(cfg: config.Config, line) -> None:
     if restore:
         line(False, f"{upgrade.STOPPED}; restore it (this removes files created since) with:")
         print(f"fix:    {restore}")
+    if pinned.is_pinned(cfg.root):
+        try:
+            title, source = pinned.title(cfg.root), pinned.source(cfg.root)
+            pinned.ready(cfg.root)
+        except (upgrade.Refused, OSError) as err:
+            line(False, str(err))
+            return
+        line(True, f"managed files match {pinned.PIN} ({title}, from {pinned.shown(source)})")
+        return
     if not (cfg.root / lock.PATH).is_file():
         print(f"info    no {lock.PATH}; managed files not verified")
         return
@@ -112,7 +122,7 @@ def unknown_keys(raw: dict) -> list[str]:
 
 
 def config_key_lines(cfg: config.Config, line) -> None:
-    path = cfg.root / config.CONFIG_NAME
+    path = cfg.workflow / config.CONFIG_NAME
     if not path.is_file():
         return
     try:
@@ -162,7 +172,7 @@ def godot_lines(cfg: config.Config, line) -> None:
         ["sh", GODOT_TOOL, "doctor"], cwd=cfg.root, capture_output=True, text=True, check=False
     )
     if done.returncode == 1:
-        line(False, done.stderr.strip().removeprefix("godot-tool: "), required=False)
+        line(False, done.stderr.strip().removeprefix("godot-tool: "))  # `test` fails without it
 
 
 RAILS_TOOL = ".ravdo/presets/rails/rails-tool"
@@ -195,6 +205,8 @@ def sandbox_lines(cfg: config.Config, line) -> None:
             print('info    worker sandbox: off ([worker] sandbox = "off")')
             return
         reason = worker_sandbox.unavailable()
+        if reason:
+            reason += f". `worker launch` will refuse Claude workers. {worker_sandbox.OPT_OUT}"
     except (worker_state.Refused, OSError) as err:
         line(False, str(err))
         return
@@ -212,10 +224,10 @@ def tool_lines(cfg: config.Config) -> None:
 
 def release_lines(cfg: config.Config) -> None:
     """Is a newer tagged release available at the source the lock records? Information only."""
-    if cfg.is_self or not (cfg.root / lock.PATH).is_file():
+    if cfg.is_self or not ((cfg.root / lock.PATH).is_file() or pinned.is_pinned(cfg.root)):
         return
     try:
-        recorded = upgrade.read_lock(cfg.root)
+        recorded = upgrade.installed(cfg.root)
     except upgrade.Refused:
         return  # integrity_lines reports it
     source, installed = str(recorded.get("source", lock.LOCAL)), str(recorded["version"])
@@ -228,7 +240,8 @@ def release_lines(cfg: config.Config) -> None:
     try:
         newest = newest_release(source)
     except (OSError, subprocess.SubprocessError, ValueError) as err:
-        print(f"info    could not check for a newer release at {source} ({short(err)})")
+        shown = pinned.shown(f"{source} ({short(err)})")
+        print(f"info    could not check for a newer release at {shown}")
         return
     if newest and versions.compare(newest, installed) > 0:
         print(

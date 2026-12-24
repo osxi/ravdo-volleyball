@@ -5,7 +5,7 @@ Reading tier: worker reference (on demand).
 The optional `[telemetry] store` setting selects the store used by harvest, manual and git
 outcomes, reports, command timings and check-job timings. Omit it for bundled `jsonl`.
 Set it to a name (`ravdo-telemetry-<name>` in project plugins, bundled plugins, then PATH)
-or an executable path relative to the project root. Missing or invalid selections are
+or an executable path relative to the folder of `ravdo.toml`. Missing or invalid selections are
 errors, with no fallback. Doctor resolves the selection and checks executable health
 without calling the adapter. A public telemetry command override does not replace timing
 storage inside other bundled commands.
@@ -13,8 +13,10 @@ storage inside other bundled commands.
 ## Protocol 1 profile
 
 Use ADR-0007's shared transport: one process per call in the project root, JSON object on
-stdin and exactly one JSON object on stdout, diagnostics on stderr. `RAVDO_ROOT`,
-`RAVDO_PROTOCOL=1` and temporary resolved JSON `RAVDO_CONFIG` are supplied by the host.
+stdin and exactly one JSON object on stdout, diagnostics on stderr. The root is the
+[workflow folder](plugins.md#separate-workflow-folder) when the project has a separate one.
+`RAVDO_ROOT`, `RAVDO_CODE_ROOT`, `RAVDO_PROTOCOL=1` and temporary resolved JSON `RAVDO_CONFIG` are
+supplied by the host.
 The executable must not reparse TOML. Calls have a five-second timeout with process-group
 cleanup, using `adapter.Adapter`. Required verbs:
 
@@ -42,6 +44,8 @@ Codex's inclusive input total so costs count each token once. Missing write coun
 harvest again to update previously stored Codex attempts.
 Price lookup prefers the exact model id, then tries the base id after removing a trailing
 `-YYYYMMDD` or `-YYYY-MM-DD` session date. Other suffixes remain unpriced.
+A model listed with short and long context prices is costed at the short price: telemetry does
+not split tokens by request size, so its cost can be an underestimate.
 Each report slice sums the attempts' worker and advisor costs using the current price file,
 in both table and JSON output. If any nonzero usage is unpriced, the slice shows `unknown`
 instead of a partial total. These are API-equivalent estimates, not subscription charges.
@@ -63,6 +67,9 @@ it even with `--force`; the lock excludes it and installs never copy it from a
 release checkout. Upgrade also moves a legacy refresh of the managed seed into the local
 file (an existing local file takes precedence). Without a local file, upgraded seed prices
 take effect normally. Delete the local file to return to the shipped prices.
+Each provider's page is read on its own. When one cannot be fetched or parsed, the command
+names it, leaves that provider's prices as they were, proposes or applies the other's and
+exits 1. A model that a page no longer lists keeps its price.
 The producers retain the existing count/label/id schemas: no prompts, paths, raw session or
 account identifiers. BYO stores receive those same sanitized records; conformance fixtures
 are synthetic. The transport validates the record envelope, not every producer-specific field.
@@ -98,7 +105,8 @@ Each checkout records its command timings where it runs. Before reading sessions
 imports into the selected store the records in `telemetry/timings.jsonl` of the main checkout
 and of every worktree on a task branch: the harvested task's only with `<ID>`, all with
 `--all`. A record id already stored is not written again. Only the timing fields are copied,
-and unusable records are skipped.
+and unusable records are skipped. With a separate workflow folder every checkout records there
+directly, so nothing is imported.
 
 ## Roles, date window and plan quota
 
@@ -120,12 +128,17 @@ enters `cost_usd`. Claude session logs carry no plan quota.
 ## Store directory override
 
 `RAVDO_TELEMETRY_DIR` moves the bundled `jsonl` project store from `telemetry/` to that
-directory, for tests and CI; a relative value is relative to the project root. It does not
+directory, for tests and CI; a relative value is relative to the folder of `ravdo.toml`. It does not
 affect other store adapters or the user store, and `telemetry conformance` ignores it. The
 harvest import still reads each checkout's own `telemetry/`.
 
 ## Known limitations
 
+- With a separate workflow folder, a sandboxed worker cannot write there, so its command timings are
+  not recorded and its attempts show no check time.
+- With a separate workflow folder, the code's merge messages name no task. `worker finish` and
+  `close` record `merged`, but harvest cannot derive `accepted`, the merge's subsystems and hotspots,
+  post-merge fixes or `regression`; record `accepted` and `regression` by hand.
 - Timings in a worktree removed before a harvest are lost. `worker finish` and `worker close`
   harvest first.
 - A worktree on a non-task branch, or with a detached HEAD that `worker launch` did not record, is
@@ -135,23 +148,44 @@ harvest import still reads each checkout's own `telemetry/`.
 - Timings have no role, so `--role` does not filter the `timing` section.
 - A peak quota row covers every window of that length in the selection; it does not list each
   window on its own. A session that starts before `--since` is left out whole.
+- A correction typed into the worker's own pane is not counted, and two messages sent before the
+  worker removes the handoff's last line count as two rounds. Record `corrections` by hand then.
+- A slice that was running when the counts were introduced has no 0 to start from, so its count can
+  miss earlier rounds and failures.
+- Outcomes belong to the task: when two models worked on it, `suggest` shows them for both.
 
 ## Outcomes
 
 `telemetry outcome <ID> <signal> <value>` records one coordinator signal: `check_full`,
 `accepted`, `regression`, `handoff_complete` and `human_intervention` take true or false,
-`corrections` a whole number, `escalated_to` a model label and `merged` a commit id (7 to 40
+`corrections` and `check_failures` a whole number, `escalated_to` a model label and `merged` a commit id (7 to 40
 hex digits). Optional flags: `--attempt N` (the nth attempt at the task), `--note TEXT` (up to
 200 characters, no `/`, `\`, `~` or `@`) and `--jobs a,b` (failed check job names, only with
 `check_full false`). Each record has id `<ID>:<signal>`, so the latest per task and signal wins,
 and a `source`: `coordinator` for these, `auto` for derived ones (older stores say `manual` and
 `git`, read as the same two).
 
+Two signals are counted, with source `auto`, because only the latest `check_full` is kept and a pass
+replaces the failure before it. `worker launch` (or `resume`) starts both at 0 when the task has none.
+Once the coordinator records a number, it is kept and counting stops.
+
+- `check_failures`: each `check_full false` adds one. `worker finish` records that itself, with the
+  failed jobs, when its full check fails; do not record it again.
+- `corrections`: each `worker send` after a complete handoff adds one. An earlier message, such as an
+  answer or "continue", is not a correction round.
+
+`accepted` only says that the slice was merged; `telemetry suggest` shows the failed full checks
+beside it. A slice without a count, such as one from before the counts existed, is unknown, not clean.
+
 Every harvest, `<ID>` or `--all`, derives outcomes from the base branch for every task with a
 stored or harvested attempt or a stored outcome (and for `<ID>` itself), whether or not its
 sessions still exist. So the harvest that `worker finish` and `worker close` run also updates an
 older task when a fix for it has reached the base branch. The ID limits only which sessions are
-recorded as attempts. `accepted`
+recorded as attempts.
+
+The base branch is `[telemetry] base_branch`, else `[policy] base_branch`, else the repository's
+default branch. When git does not know it, or none can be found, harvest warns on stderr, derives
+nothing from its history and still exits 0; harvest again after fixing the setting. `accepted`
 is true once a merge or done subject names the task (`[telemetry] merge_subject`,
 `done_subject`). The first first-parent merge subject naming it gives `merged` (its commit id),
 `merge_subsystems` (subsystem labels) and `merge_hotspots` (hotspot count, both against the

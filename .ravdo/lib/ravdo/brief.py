@@ -11,10 +11,11 @@ import sys
 from pathlib import Path
 
 from . import board
+from .config import Project
 
 MARKER = "HANDOFF COMPLETE"
 SECTIONS = ("Changes (files)", "Not verified", "Deviations", "Follow-ups")
-CHECK_LINE = re.compile(r"all checks passed|checks? failed|\bfailed\b", re.I)
+CHECK_LINE = re.compile(r"\bchecks passed\b|checks? failed|\bfailed\b", re.I)
 
 
 def sections(text: str) -> dict[str, str]:
@@ -109,10 +110,10 @@ def handoff_main(argv: list[str]) -> int:
     return 1 if problem else 0
 
 
-def tasks_main(argv: list[str], root: Path) -> int:
+def tasks_main(argv: list[str], project: Project) -> int:
     """`ravdo tasks [--brief] [--status S] [--lane X]`: open and done tasks, archived left out."""
     opts = dict(zip(argv, argv[1:], strict=False))
-    everything, _, _ = board.snapshot(root)
+    everything, _, _ = board.snapshot(project)
     rows = [
         t
         for t in everything.values()

@@ -1,9 +1,11 @@
 """`ravdo resume [--json] [--write]`: what a fresh session needs after a /clear, in one screen.
 
-Sections: in-progress tasks with their latest note, handoffs (and whether each ends in
-HANDOFF COMPLETE), the last commits, worktrees, the last `check` result and due gates. The text is
-capped at MAX_LINES; each list is capped (CAPS) and `more` counts what was left out. `--json`
-prints the same data (version 1). `--write` also saves the text to reports/resume.md.
+Sections: the close-out steps still owed with the command for each (owed.py), in-progress tasks
+with their latest note, handoffs (and whether each ends in HANDOFF COMPLETE), the last commits,
+worktrees, the last `check` result and due gates. The text is capped at MAX_LINES; each list is
+capped (CAPS) and `more` counts what was left out. `--json` prints the same data (version 1);
+`owed` is null, with `owed_error`, when it cannot be told. `--write` also saves the text to
+reports/resume.md.
 """
 
 import json
@@ -12,15 +14,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import board, board_backend, check, worker_state
+from . import board, board_backend, check, owed, worker_state
 from .config import Config
 
 MAX_LINES = 40
 WIDTH = 110
-CAPS = {"in_progress": 6, "handoffs": 6, "commits": 5, "worktrees": 6}
+# Every section at its cap, with its "more" line, is exactly MAX_LINES: nothing is cut off the end.
+CAPS = {"owed": 6, "in_progress": 4, "handoffs": 3, "commits": 5, "worktrees": 5}
 RESULT = check.CHECK_LOGS / "result.json"
 USAGE = "usage: ravdo resume [--json] [--write]"
-MARKER = "HANDOFF COMPLETE"
 
 
 def latest_note(body: str) -> str:
@@ -65,17 +67,21 @@ def paths_of_worktrees(root: Path) -> list[Path]:
     ]
 
 
-def handoffs(root: Path) -> list[dict]:
-    """reports/*handoff*.md in this checkout and every worktree, open ones first, then newest."""
-    seen: dict[str, tuple[float, bool]] = {}
+def handoff_files(root: Path) -> list[Path]:
+    """reports/*handoff*.md in this checkout and every worktree, the newest file of each name."""
+    seen: dict[str, tuple[float, Path]] = {}
     for base in dict.fromkeys([root, *paths_of_worktrees(root)]):
         for path in (base / "reports").glob("*handoff*.md"):
-            lines = path.read_text(encoding="utf-8", errors="replace").rstrip().splitlines()
             stamp = path.stat().st_mtime
             if path.name not in seen or stamp > seen[path.name][0]:
-                seen[path.name] = (stamp, bool(lines) and lines[-1].strip() == MARKER)
-    ordered = sorted(seen.items(), key=lambda kv: (kv[1][1], -kv[1][0], kv[0]))  # open ones first
-    return [{"name": name, "complete": done} for name, (_, done) in ordered]
+                seen[path.name] = (stamp, path)
+    return [path for _, path in sorted(seen.values(), key=lambda sp: (-sp[0], sp[1].name))]
+
+
+def handoffs(files: list[Path]) -> list[dict]:
+    """Each handoff and whether it is complete: open ones first, then newest."""
+    found = [{"name": path.name, "complete": owed.is_complete(owed.read(path))} for path in files]
+    return sorted(found, key=lambda h: h["complete"])
 
 
 def check_result(root: Path) -> dict | None:
@@ -107,8 +113,9 @@ def collect(cfg: Config) -> dict:
         "decisions": [],
     }
     progress: list[dict] = []
+    files, everything = handoff_files(root), None
     try:
-        everything, _, _ = board.snapshot(root)
+        everything, _, _ = board.snapshot(cfg)
         tasks = {k: t for k, t in everything.items() if not t.get("archived")}
         label, threshold = cfg.get("gates", "debt_label"), gates["threshold"]
         progress = [
@@ -121,10 +128,17 @@ def collect(cfg: Config) -> dict:
         gates["decisions"] = [t["id"] for t in board.decisions(tasks)]
     except (board_backend.BackendError, KeyError, TypeError) as err:
         gates["error"] = str(err)
+    unknown = gates.get("error", "")
+    try:
+        steps = owed.collect(cfg, everything, files) if not unknown else None
+    except owed.Unknown as err:
+        steps, unknown = None, str(err)
     return {
         "version": 1,
+        "owed": steps if steps is None else cap(steps, "owed", more),
+        **({"owed_error": unknown} if steps is None else {}),
         "in_progress": cap(progress, "in_progress", more),
-        "handoffs": cap(handoffs(root), "handoffs", more),
+        "handoffs": cap(handoffs(files), "handoffs", more),
         "commits": commits(root, CAPS["commits"]),
         "worktrees": cap(worktrees(root), "worktrees", more),
         "check": check_result(root),
@@ -144,6 +158,15 @@ def render(data: dict) -> str:
         if more.get(key):
             out.append(f"  … {more[key]} more")
 
+    if data["owed"] is None:
+        out.append(clip(f"Owed: unknown ({data['owed_error']})"))
+    elif not data["owed"]:
+        out.append("Owed: nothing")
+    else:
+        out.append("Owed:")
+        # Only the reason is clipped: a cut command could not be run.
+        out += [f"  {o['task']} {clip(o['reason'])}: {o['command']}" for o in data["owed"]]
+        tail("owed")
     out.append("In progress:")
     for t in data["in_progress"]:
         out.append(clip(f"  {t['id']} {t['title']}"))

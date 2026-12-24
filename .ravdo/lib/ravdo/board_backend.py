@@ -70,7 +70,7 @@ class Backend(adapter.Adapter):
         if not self.capabilities(complete=False).get("passthrough"):  # a CLI needs no verbs
             print(f"ravdo: board backend {self.name} has no CLI passthrough", file=sys.stderr)
             return 1
-        return plugins.run(self.path, ["cli", *extra], self.cfg, stdin)
+        return plugins.run(self.path, ["cli", *extra], self.cfg, stdin, self.home)
 
 
 def resolve(cfg: config.Config) -> Backend:
@@ -88,7 +88,6 @@ def resolve(cfg: config.Config) -> Backend:
     return Backend(cfg, name, path)
 
 
-def for_root(root: Path) -> Backend:
-    """The backend of the project at `root` (the default when it has no ravdo.toml)."""
-    has_config = (root / config.CONFIG_NAME).is_file()
-    return resolve(config.load(root) if has_config else config.Config(root, config.DEFAULTS))
+def for_root(project: config.Project) -> Backend:
+    """The backend of a project, given as its Config or a folder (config.of)."""
+    return resolve(config.of(project))

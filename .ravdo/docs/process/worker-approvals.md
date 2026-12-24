@@ -68,9 +68,9 @@ A refused flag or an error exits 1, wrong usage exits 2. Three things no flag ov
 Your list **replaces** the default one, so repeat the defaults you want to keep. An invalid value
 fails `worker approve`; `worker watch` reports it.
 
-A pattern is the first words of a command; `*` and `?` match inside a word. Each command in a line
-(split on `;`, `&&`, `||` and `|`) is judged. One denied command denies the line, one unknown command
-escalates it, and only a line where all are allowed is allowed. Defaults:
+Only **one simple command** is judged: a program and its words, plain or in quotes. Every other line
+escalates, whatever your lists say. A pattern is the first words of a command; `*` and `?` match inside
+a word. A deny match beats an allow match, and a command neither list matches escalates. Defaults:
 
 - **allow**: `.ravdo/ravdo` (also `./.ravdo/ravdo`), `git add`, `commit`, `status`, `diff`, `log` and
   `show`, `ls`, `cat`, `head`, `tail`, `grep`, `wc`, `pwd`, `sed -n`.
@@ -82,29 +82,23 @@ escalates it, and only a line where all are allowed is allowed. Defaults:
 
 The rules below are built in. They hold whatever your lists say.
 
-**Denied:** a path outside the worktree, as an argument, an option's value, a redirect target or a
-variable's value (`/dev/null` is fine). A `grep` pattern and a `git commit -m` message are text, not
-paths; quote a pattern that holds `*`, `?`, `[` or `{`. Also denied is a line with a `$(...)` or backticks that holds a denied command, inside or
-beside them: `cat a $(git push)`.
+**Denied:** a path outside the worktree, as an argument or an option's value (`/dev/null` is fine). A
+`grep` pattern and a `git commit -m` message are text, not paths.
 
-**Escalated:** a line that looks allowed but can do more than it shows. The verdict names the reason.
-Most have a plainer form that needs no answer:
+**Escalated:** anything but one simple command, and a simple command that can do more than its allow
+rule shows. The verdict names the reason. Most have a plainer form that needs no answer:
 
 | The line holds | Examples | Instead |
 | --- | --- | --- |
-| shell syntax the policy cannot read | `$(date)`, `${X}`, a heredoc, `( ... )`, `&`, an open quote, several lines | plain commands, one at a time |
-| an expansion that can hide a path | `cat $F`, `ls {a,b}`, `cat a=~/x` | write the path out; single quotes for literal text |
-| a glob that can match `..` | `ls .*`, `cat .?/x` | `ls .??*`, `ls .[!.]*` |
-| a glob that a file name can turn into an option | `git add *`, `wc -l *`, `grep -r TODO */` | start with text: `./*`, `src/*.py` |
-| an outside path attached to an option or inside a word | `grep -f/etc/x f`, `git log -S/api`, `git show :/fix`, a URL | `--once` |
-| a variable other than `RAVDO_JOBS` (a number) or `UV_CACHE_DIR` | `LC_ALL=C grep x f`, `PATH=bin ls` | leave it out |
-| `env` options, or git options before the command | `env -i ls`, `git -C sub status` | run it in the folder itself |
-| a git option that writes a file, rewrites history, runs a program or skips hooks | see below | leave it out |
+| a chain, a pipe, `&` or parentheses | `git status && git diff`, `ls \| head` | one command at a time |
+| a redirect or a heredoc | `ls >out`, `git status 2>/dev/null` | leave it out |
+| a substitution or a variable, set or read | `$(date)`, `cat $F`, `RAVDO_JOBS=4 .ravdo/ravdo check`, `env ls` | write the value out; `check --jobs 4` |
+| a glob, a brace, `^`, `#` or `!` outside quotes | `git add *.py`, `git diff HEAD^` | name the files; quote literal text: `'HEAD^'` |
+| a backslash, an open quote, several lines, or `$`, `!` or a backtick in double quotes | `cat a\ b`, `grep "a$" f` | single quotes: `grep 'a$' f` |
+| an outside path attached to an option or inside a word | `git show :/fix`, a URL, `'--cmd=rm /etc/x'` | `--once` |
+| an option the policy does not list, for `git`, `grep`, `sed` or `wc` | see below | leave it out |
 | a `git commit` that opens the editor | `git commit`, `git commit -a` | `-m`, `-F` or `--no-edit` |
-| a `sed` script or option that does more than print | `sed -n 's/a/b/' f`, `sed -n -i p f` | `sed -n '1,20p' f` |
-| a redirect that shells read differently, or that names a glob | `ls &>out`, `ls 12>out`, `ls >!x`, `ls {v}>out`, `ls >*`, `ls >&'out'` | `ls >out 2>&1` |
-| a word that zsh expands and bash does not | `cat =ls`, `git show ^main`, `cat $=HOME` | quote it: `'^main'` |
-| a comment that hides what makes the line safe | `git commit # -m x` | leave the comment out |
+| a `sed` script that does more than print lines | `sed -n 's/a/b/p' f`, `sed -n '/x/p' f` | `sed -n '1,20p' f`, `grep` |
 | `ravdo changelog` | `.ravdo/ravdo changelog accept 1.0.0` | review, then `--once` |
 
 `changelog accept` pins an edit of a [released section](checks.md#accepting-a-reviewed-correction),
@@ -112,17 +106,20 @@ so the reviewer decides, not the worker. No Codex rule forbids the command, so a
 it without a prompt, and no rule here stops a direct edit of `.ravdo-changelog.json`. Review that
 file's diff before merging: `worker finish` [stops until you say so](delegation.md#integration).
 
-The git options, also as a shortened name (`--amen`) or in a letter cluster (`-an`):
+These commands may use only the options listed here, in full (`--amen` escalates); any other option
+escalates, such as `git commit --amend`, `git add -f` or `git diff --output=x`:
 
-| Command | Escalates |
+| Command | Options |
 | --- | --- |
-| `add` | `--force` (`-f`), `--edit` (`-e`), `--interactive` (`-i`), `--patch` (`-p`) |
-| `commit` | `--amend`, `--no-verify` (`-n`), `--edit` (`-e`), `--reedit-message` (`-c`), `--template` (`-t`), `--interactive`, `--patch` (`-p`), `--gpg-sign` (`-S`), `--verbose` (`-v`), `--trailer`, `--fixup=amend:` and `reword:` |
-| `status` | `--verbose` (`-v`) |
-| `diff`, `log`, `show` | `--output`, `--ext-diff`, `--textconv`, `--submodule=diff`, `--show-signature`, `--remerge-diff`, `--diff-merges=remerge`, `--alternate-refs`; a `%G` format in `log` and `show` |
+| `git add` | `-A`, `-u`, `-v`, `-n`, `-N`, `--all`, `--update`, `--verbose`, `--dry-run`, `--intent-to-add` |
+| `git commit` | `-m`, `-F`, `-a`, `-q`, `-s`, `-i`, `-o`, `--message`, `--file`, `--no-edit`, `--all`, `--quiet`, `--signoff`, `--allow-empty`, `--verify` |
+| `git status` | `-s`, `-b`, `-z`, `-u`, `--short`, `--branch`, `--long`, `--porcelain`, `--ignored`, `--untracked-files` |
+| `git diff`, `log`, `show` | the common ones that shape the output or pick commits (`-p`, `-U5`, `-n`, `--stat`, `--cached`, `--oneline`, `--format`, `--since`, ...), but no `%G` format; `_GIT_VIEW` in `approvals.py` has the full list |
+| `grep` | those that take no value, `-A`, `-B`, `-C` and `-m` with a number, `--include=`, `--exclude=`, `--exclude-dir=`, `--max-count=`, `--color=`; not `-e` or `-f` |
+| `sed` | `-n` and a script of line numbers: `5p`, `'1,20p;30p'`, `'$p'` |
+| `wc` | `-l`, `-w`, `-c`, `-m`, `-L` and their long names |
 
-These checks are stricter than the shells and git, so some harmless lines escalate. Read the line and
-answer `--once`.
+Many harmless lines escalate. Read the line and answer `--once`.
 
 ## Shipped permission files
 
@@ -132,10 +129,11 @@ after an upgrade, relaunch it to get new rules.
 - **Claude, sandboxed**: the push, remote, fetch, pull, clone, config, `gh` and `ravdo changelog`
   commands are denied; other commands run in the sandbox.
 - **Claude, `sandbox = "off"`**: `claude-settings.json` allows the project command, local git and read
-  tools, denies the same git commands and `gh`, and asks before `ravdo changelog`, the three bare
-  editor forms (`git commit`, `-a`, `--all`) and most of the git options above. It matches text, so a
-  message that holds ` -e ` or a cluster such as `git commit -qam x` can prompt too. Run git as its own
-  call: text from a later command on the line can match as well.
+  tools, denies the same git commands and `gh`, and asks only before the plain spellings of a few risky
+  commands: `ravdo changelog`, a bare `git commit` (it opens the editor), `git commit --amend`,
+  `--no-verify` or `-n`, and `git add --force` or `-f`. It matches text, so a message that holds
+  `--amend` or ` -n` can prompt too. Run git as its own call: text from a later command on the line can
+  match as well.
 - **Codex**: only `forbidden` rules: `git push`, `remote`, `fetch`, `pull`, `clone`, `config`, `add`,
   `commit`, `rebase`, `merge`, and `gh`. They allow nothing, because an allowed command would run
   outside Codex's sandbox. A Codex worker leaves its changes uncommitted, and the coordinator reads
@@ -158,8 +156,10 @@ older prompt higher up is never answered.
 | Codex | a `$ <command>` line right above the options | the `(y)` and `(p)` hotkeys; `esc` to refuse |
 | trust | "Do you trust ..." | never answered |
 
-A command shown on several lines is never allowed; for Codex it is not parsed at all. Claude's
-description and Codex's `Reason:` line are judged too, and a deny match there denies the prompt.
+A command shown on several lines is never allowed, and one denied line denies it; for Codex it is not
+parsed at all. Claude's description and Codex's `Reason:` line are judged too: a description that is
+itself a denied command denies the prompt, and one that only mentions such a command or an outside path
+escalates it.
 
 ## BLOCKED event
 
@@ -185,16 +185,18 @@ Without a verb `worker approve` fails and names it.
 ## Known limitations
 
 - Only what a worker prompts for is judged. Git configuration, attributes and hooks can still run
-  programs on an allowed line, and so can variables already set in the worker's shell. The cache that
-  `UV_CACHE_DIR` names is not judged either, and uv can run code from it.
+  programs on an allowed line, and so can variables already set in the worker's shell.
 - An allowed `.ravdo/ravdo` command runs the worktree's own code: tests, hooks and check jobs.
-- A denied command escalates instead of being denied in a heredoc, a process substitution, a
-  background or subshell line, or beside a `${...}`. Read such a line before you answer `--once`.
-- Allowed although they can do more: `wc --files0-from`, a path after a space inside a quoted long
-  option, and some `!` history expansions in interactive zsh.
-- The shipped Claude settings do not ask for everything `worker approve` escalates: a risky `git add`
-  or `git status` letter after three or more flag letters, an option name the shell builds
-  (`--a""mend`), a `%G` format, `--submodule=diff`, and most editor forms without `-m`
-  (`git commit -q`) may run without a prompt.
+- A denied command escalates instead of being denied when the line is not one simple command:
+  `git status && git push`, `git push 2>&1`, `X=1 git push`. `--once` then answers yes to all of it, so
+  read the whole line first.
+- Options are checked only for the commands in the table above, by the name typed. Another command your
+  `allow` list names, such as `git rebase` or `/usr/bin/git`, is judged by its first words and its
+  paths only.
+- The shipped Claude settings ask for far less than `worker approve` escalates. These may run without a
+  prompt: a shortened name (`--amen`, `--no-veri`), a letter later in a cluster (`-an`, `-Af`), a name
+  the shell builds (`--a""mend`), other editor forms (`git commit -a`, `-e`), the patch, interactive,
+  signing, template, trailer, verbose and `--fixup=amend:` options, `git status -v`, and the `diff`,
+  `log` and `show` options above, such as `--output` and `--ext-diff`.
 - The `grep` rules were compared with GNU grep and with the ugrep that Claude Code's shell uses, not
   with other versions or under zsh.

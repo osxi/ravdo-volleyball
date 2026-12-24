@@ -22,6 +22,40 @@ AGENT_FILES = {
 # The block files that are read as UTF-8 text (.gitattributes is handled as bytes).
 TEXT_BLOCK_FILES = ("AGENTS.md", "CLAUDE.md", ".gitignore")
 
+# A project with a separate workflow repository (ADR-0009): the instructions are there, and the
+# code repository holds these fixed stubs in their place (points 2 and 9, workflow.py).
+ENTRY_FILES = ("AGENTS.md", "CLAUDE.md")
+STUB = (
+    b"# Agent instructions\n\n"
+    b"This project uses ravdo. Run `.ravdo/ravdo instructions` and follow what it prints.\n"
+)
+# Ignore lines that say what the workflow holds: such a project keeps them out of the tracked
+# .gitignore and in .git/info/exclude (point 7).
+WORKFLOW_IGNORES = ("/telemetry/", "backlog/.roadmap-create.lock", "/.records.lock/")
+
+
+def is_stub(data: bytes) -> bool:
+    return data.replace(b"\r\n", b"\n") == STUB  # an autocrlf checkout
+
+
+def ignore_lines(cfg: config.Config) -> str:
+    """The lines of the .gitignore block."""
+    lines = template("gitignore.txt")
+    return lines + "/.godot/\n" if presets.selected(cfg) == "godot" else lines
+
+
+def public_ignores(lines: str) -> str:
+    """The .gitignore block of a project with a separate workflow repository."""
+    return "".join(x for x in lines.splitlines(True) if x.rstrip() not in WORKFLOW_IGNORES)
+
+
+def block_values(cfg: config.Config) -> dict[str, str]:
+    return {
+        "version": version(),
+        "prefix": cfg.prefix,
+        "debt_label": cfg.get("gates", "debt_label"),
+    }
+
 
 def agent_files(agents: list[str]) -> set[str]:
     """The agent-specific files a project set up for `agents` has (entry files and worker files)."""
@@ -84,18 +118,18 @@ def apply_blocks(root: Path, cfg: config.Config, rules: str = "") -> list[str]:
 
     `rules` (a preset's project rules) go into a new AGENTS.md only; an existing one is the
     project's. CLAUDE.md is written only when [project] agents includes claude and it is not the
-    same file as AGENTS.md; an existing one for a project that dropped claude is left as it is."""
-    values = {
-        "version": version(),
-        "prefix": cfg.prefix,
-        "debt_label": cfg.get("gates", "debt_label"),
-    }
+    same file as AGENTS.md; an existing one for a project that dropped claude is left as it is.
+
+    With a separate workflow repository AGENTS.md and CLAUDE.md are refreshed there, for the user
+    to commit, and `root` only gets the stubs it lacks."""
+    values = block_values(cfg)
     changed = []
     title = (
         "# AGENTS.md\n\n"
         f"Rules for any AI agent or human working in {cfg.get('project', 'name')}.\n\n"
     )
-    agents = root / "AGENTS.md"
+    home = cfg.workflow if cfg.linked else root  # where the instructions are
+    agents = home / "AGENTS.md"
     fresh = not agents.exists()
     if blocks.upsert(agents, blocks.MD, blocks.render(template("agents.md"), **values), title):
         changed.append("AGENTS.md")
@@ -104,7 +138,7 @@ def apply_blocks(root: Path, cfg: config.Config, rules: str = "") -> list[str]:
             fh.write(scaffold("AGENTS.project.md"))
             if rules.strip():
                 fh.write(f"\n{rules.strip()}\n")
-    claude = root / "CLAUDE.md"
+    claude = home / "CLAUDE.md"
     if (
         "CLAUDE.md" in agent_files(cfg.get("project", "agents"))
         and not (claude.exists() and claude.samefile(agents))
@@ -116,13 +150,22 @@ def apply_blocks(root: Path, cfg: config.Config, rules: str = "") -> list[str]:
         )
     ):
         changed.append("CLAUDE.md")
-    ignores = template("gitignore.txt")
-    if presets.selected(cfg) == "godot":
-        ignores += "/.godot/\n"
+    ignores = ignore_lines(cfg)
+    if cfg.linked:
+        if changed:
+            print(f"ravdo: refreshed {', '.join(changed)} in {home}; commit it there")
+        changed = []
+        for name in ENTRY_FILES:
+            stub = root / name
+            if (home / name).is_file() and not stub.exists() and not stub.is_symlink():
+                stub.write_bytes(STUB)
+                changed.append(name)
+        ignores = public_ignores(ignores)
     if blocks.upsert(root / ".gitignore", blocks.HASH, ignores):
         changed.append(".gitignore")
     changelog = cfg.get("project", "changelog", default=gitattributes.DEFAULT)
-    if gitattributes.apply(root, changelog):
+    # In self mode .ravdo is a link to the project's own framework/, which is its language.
+    if gitattributes.apply(root, changelog, vendored=not cfg.is_self):
         changed.append(gitattributes.FILE)
     return changed
 
@@ -151,7 +194,7 @@ def scaffold_project(root: Path, cfg: config.Config, sync_records: bool = True) 
             "init", payload={"name": cfg.get("project", "name"), "prefix": cfg.prefix}
         )["created"]
     if sync_records:
-        result = records.synchronize(root, cfg)
+        result = records.synchronize(cfg)
         created += result.get("created", [])
     return created
 

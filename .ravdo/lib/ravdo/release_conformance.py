@@ -80,9 +80,7 @@ def checks(s):
 
 def run(value, cfg=None):
     cfg = cfg or config.Config(Path.cwd(), config.DEFAULTS)
-    selected = release.resolve(
-        config.Config(cfg.root, config.merge(cfg.data, {"release": {"adapter": value}}))
-    )
+    selected = release.resolve(cfg.having({"release": {"adapter": value}}))
     with tempfile.TemporaryDirectory(prefix="ravdo-release-conformance-") as tmp:
         root = Path(tmp).resolve()
         # Select the same executable through the normal resolution path in the scratch project.

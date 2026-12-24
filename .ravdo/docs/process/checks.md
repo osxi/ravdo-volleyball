@@ -184,6 +184,37 @@ need not name the file for this command. The failing job prints the command with
 rules above apply to this file too. Its entries sit under its own path in the record, so they
 accept nothing in another file.
 
+## Privacy scan
+
+`check` and `.ravdo/ravdo scan` report secrets and personal data as `file:line: possible <kind>`,
+without the matched text, because CI logs can be public. An address that may stay goes in
+`ravdo.toml`:
+
+```toml
+[privacy]
+allow_emails = ["<address or @domain>"]
+```
+
+An entry matches the end of an address, whatever its case. It does not affect other kinds of finding.
+A password or token in a URL reads as an address too; its finding does not name the setting.
+A `privacy-ok` comment allows one line, in a file that has comments.
+
+`skip_prefixes` under `[privacy]` leaves out files whose path starts with an entry, such as
+`["vendor/"]` for third-party code. Paths count from the repository's root.
+
+With a [separate workflow folder](plugins.md#separate-workflow-folder) the scan reads that
+repository's files too, committed or not, except ignored ones. The same `[privacy]` settings apply:
+a `skip_prefixes` entry counts from the root of each repository, so a file is treated the same
+before and after a switch, and `docs/` also skips the records there. A finding starts with the
+workflow folder: `<workflow folder>/<file>:<line>: possible <kind>`. The scan fails with `cannot scan
+the workflow folder` and the reason when the folder is not the root of a git repository of its own,
+or git cannot list its files. A missing folder stops `check` and `scan` before that, with the message
+about the link.
+
+A finding does not end the check: the other steps and jobs run and report first, then `check` fails
+with `FAILED: privacy scan`. A later quick step or a `format_check`, `format` or `lint` failure
+still ends it as usual.
+
 ## Format and lint first
 
 The jobs run in two stages. `format_check`, `format` and `lint` go first; `test` and every other job
@@ -200,6 +231,32 @@ format_check = "ruff format --check ."
 ```
 
 A `format` you list yourself in `[check] jobs` or `[check.extra]` is run in the first stage too.
+
+## The result line
+
+The last line of a check that exits 0 is one of these:
+
+- `All checks passed.` Every job ran something.
+- `Checks passed; not configured: lint, test.` The named jobs did nothing: they have no command, or
+  the command found no tool to run. `nothing to check: lint` means there was no file for the tool,
+  and `no tests ran: test` that the test command collected none.
+
+The second line is a pass too: a project without tests is not red, and a worker may hand off with it
+unless its own change is why a job is named. For the project's owner it is a list of what `check`
+does not cover yet.
+
+A command says that it did nothing by exiting 0 with this as the last line of its output (stdout or
+stderr):
+
+```text
+ravdo-skip: not configured: my-tool: no linter in this project
+```
+
+The first part is the reason, in lowercase letters and spaces: the result line groups the jobs by it.
+The rest is the detail shown beside the job. The preset helpers print this line, and a command of
+your own can. It never hides a failure: a job with a nonzero exit fails whatever it printed. It is a
+line and not an exit code because a helper ends with the exit status of the real tool, which may use
+any number.
 
 ## Sharing CPUs
 
@@ -285,8 +342,8 @@ any check runner passes them on. `ravdo test` sets only the skip list. A command
 times fails the check. Times are judged only when the `test` job passes.
 
 The `python` preset's `test` command already does all of this, with pytest or unittest, under uv
-or not: `python-tool` runs `budget_runner.py` when either variable is set. Its test ids are the
-runner's own, `tests/test_server.py::BootTest::test_cold_start` under pytest and
+or not: `python-tool` runs `budget_runner.py` for unittest, and for pytest when either variable is
+set. Its test ids are the runner's own, `tests/test_server.py::BootTest::test_cold_start` under pytest and
 `tests.test_server.BootTest.test_cold_start` under unittest.
 
 The times of the last fast run are kept in `reports/check/test-times.json` (ignored by git), so a
@@ -334,6 +391,8 @@ when there is no file yet or a listed document grew, not for an unlisted one bes
 ## Known limitations
 
 - Time budgets and suite limits cover only the job named `test`.
+- Only the last line of a job's output counts as its skip line. A command that joins several tools is
+  named when the last one skipped, even if the others ran, and not when only an earlier one skipped.
 - The docs-budget baseline compares word counts by CIR number or task id: a rewrite that is no
   longer passes, and a renumbered document loses its entry.
 - Without `format_check` (an existing project, or the `generic` preset), `check` does not see

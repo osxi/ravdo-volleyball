@@ -3,10 +3,11 @@
 import re
 import subprocess
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from .. import board_backend, worker_state
-from ..config import Config
+from ..config import Config, worker_base
 
 SAFE_LABEL = re.compile(r"^[A-Za-z0-9][\w.:\-\[\]]{0,59}$")
 
@@ -34,11 +35,34 @@ class Settings:
     merge_re: str  # contains {id}
     done_re: str
     fix_re: str  # a post-merge commit subject that also names the task counts as a fix
-    base_branch: str
     categories: dict
     subsystems: dict
     hotspots: list
+    project: Config  # for the board, and to know where telemetry is
     trees: list = field(default_factory=list)
+
+    @cached_property
+    def base_branch(self) -> str:
+        """[telemetry] base_branch, else the branch the project merges to; "" when git cannot
+        tell. Looked up on first use: most commands never need it."""
+        own = self.project.get("telemetry", "base_branch")
+        if own:
+            return own
+        try:
+            return worker_base(self.project, self.root)
+        except (OSError, RuntimeError):
+            return ""
+
+    def base_problem(self) -> str:
+        """Why no history can be read from the base branch, or "" when git knows it."""
+        name = self.base_branch
+        if name and git(self.root, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}"):
+            return ""
+        found = f"git does not know the base branch {name!r}" if name else "no base branch found"
+        return (
+            f"{found}; nothing was derived from its history. Set [policy] base_branch "
+            "(or [telemetry] base_branch) in ravdo.toml and harvest again"
+        )
 
     def task_from_branch(self, branch) -> str | None:
         m = self.branch_re.match(branch) if isinstance(branch, str) else None
@@ -113,7 +137,7 @@ class Settings:
         """Category (roadmap prefix of the title) and size label, from the board backend."""
         meta = {"category": "unknown", "size": "unknown"}
         try:
-            found = board_backend.for_root(self.root).call("get", task)["task"]
+            found = board_backend.for_root(self.project).call("get", task)["task"]
         except board_backend.BackendError:
             return meta
         m = re.match(r"\[([A-Z]+)-\d+\]", found["title"])
@@ -136,8 +160,8 @@ def load(cfg: Config) -> Settings:
         merge_re=tel.get("merge_subject", r"^Merge .*\b{id}\b"),
         done_re=tel.get("done_subject", r"^Done:? .*\b{id}\b"),
         fix_re=tel.get("fix_subject", r"\bfix(e[sd]|up)?\b"),
-        base_branch=tel.get("base_branch", "main"),
         categories=cfg.get("board", "roadmap_categories", default={}),
         subsystems=tel.get("subsystems", {}),
         hotspots=list(cfg.get("hotspots", "files", default={})),
+        project=cfg,
     )

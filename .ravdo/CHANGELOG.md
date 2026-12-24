@@ -3,6 +3,167 @@
 Newest release first. One `## <version>` section per release; name every changed
 ravdo.toml key. The shape check in `config_shape.py` enforces this.
 
+## 0.5.1
+
+- Security: a framework pin that names a commit now runs only when you name its source yourself.
+  Projects with a pinned framework should upgrade. No ravdo.toml key changed.
+- Pinned framework: several clones or CI jobs that start at once on an empty or damaged cache no
+  longer fail with `[Errno 2]`. A good cache entry is never removed or replaced, and a damaged one is
+  moved away whole. The fix is in the entry file, so a project gets it when its pin moves to this
+  release. No ravdo.toml key changed.
+- Language statistics: the managed `.gitattributes` block has `/.ravdo/** linguist-vendored`, so
+  GitHub leaves ravdo's files out of a project's language bar and still shows their diffs.
+  `upgrade` adds the line to an existing project. With `[project] changelog` set to `""` the block
+  stays and holds only this line. No ravdo.toml key changed.
+- Doctor: for a preset's `lint`, `format`, `format_check`, `test` and `test_full` it names the real tool
+  (`ruff`, `eslint`, `cargo clippy`) in place of `sh` and says whether it runs. A tool that is missing
+  or does not run, such as a version-manager shim with no version set, is now a problem: doctor
+  exits 1 where it said `doctor: clean`. So is a missing GdUnit4 addon in a Godot project, which
+  `test` cannot run without. A command that is not configured stays information. For
+  Python it also says when `setup` will refuse, with the fix. The probes download nothing and
+  change no project file (`presets.md`, "What doctor checks"). No ravdo.toml key changed.
+- Changelog: the managed `.gitattributes` comment uses neutral wording about keeping both sides
+  of changelog edits. New installs write it, and `upgrade` refreshes the old comment. No ravdo.toml
+  key changed.
+- Node licensing: with pnpm, yarn 4 and bun, an optional package for another system, processor or C
+  library is printed as not judged on every check and no longer fails it. Under yarn 4 the same goes
+  for a missing package that only such a package needs, such as `node-gyp` in a Vite project on
+  Linux. A required, installed or otherwise unknown package still fails. Yarn 1 lockfiles do not
+  name a package's system, so there they still fail (`licensing.md`, "Known limitations"). No
+  ravdo.toml key changed.
+- Privacy scan: with a separate workflow repository, `scan` and `check` also read that repository's
+  files, with the same `[privacy]` settings, and a finding names the workflow folder and the file.
+  `check` can now fail on what is already there, and it fails when the workflow folder is not a git
+  repository of its own (`checks.md`, "Privacy scan"). Without one nothing changes. No ravdo.toml
+  key changed.
+
+## 0.5.0
+
+- Python preset: `lint` leaves out `.ravdo/`, as `format` does. Newer ruff releases turn on more rules
+  by default (seen with 0.17.8), so `lint` failed on ravdo's own files in a project with no ruff
+  settings. No ravdo.toml key changed.
+- Python preset: worktrees that share a virtual environment each test their own code. In a src
+  layout without uv, `test`, `run` and `shot` put the checkout's own `src/` first on `PYTHONPATH`,
+  and `setup` in a linked worktree no longer points the environment at that worktree when it names
+  another checkout, so removing the worktree does not break main. If main fails with
+  `ModuleNotFoundError` outside these commands, run `.ravdo/ravdo setup` there once. `src/` now
+  also comes before an installed copy of the project. No ravdo.toml key changed.
+- Doctor: when the worker sandbox cannot run (always on macOS), its line now says that `worker
+  launch` will refuse Claude workers and names `sandbox = "off"` under `[worker]`. The README
+  requirements say what that setting gives up. No ravdo.toml key changed.
+- Telemetry: the evidence of `ravdo telemetry suggest` now shows bad results. `worker finish` records
+  a failed `check --full`, and a new signal, `check_failures`, keeps the number after the pass that
+  follows. `worker send` counts correction rounds in `corrections` until you record a number yourself.
+  A row with some unpriced slices shows the average of the priced ones and how many there were, in
+  place of `unknown cost`, and each row names the model versions behind it. Slices from before this
+  have no failure count and show as not recorded. The ranking keys are the same, but a row with a
+  partly known cost now ranks by it (`telemetry-store.md`, "Outcomes"). No ravdo.toml key changed.
+- Python preset: `test` runs pytest when the project declares it in `requirements-dev.txt`, the
+  `dev` extra, the `dev` dependency group or `[tool.uv] dev-dependencies`, not only when it
+  configures it. Such a project ran unittest before, so pytest tests that already fail now fail
+  `check`; declared but not installed pytest fails and names `.ravdo/ravdo setup`. A run that
+  collects no tests now exits 0 and `check` ends with `no tests ran: test` in place of a pass, on
+  every Python version. No ravdo.toml key changed.
+- Check: an email finding now names `[privacy] allow_emails`, and a privacy scan finding no longer
+  stops `check` at once: format, lint, tests and the other jobs run and report, then it fails.
+  `ravdo scan` now honors `allow_emails` as `check` does. No ravdo.toml key changed.
+- Workers: `ravdo worker finish` moves the base branch only to a commit that passed `check --full`.
+  It used to merge first, so a slice that failed stayed on main. It now merges, runs `setup` and
+  `format`, and checks in a temporary worktree beside the project, then fast-forwards. After a
+  failure, correct the slice on its branch and run it again. You can claim tasks and edit the board
+  meanwhile. **Changed:** resolve a conflict in the worktree that finish names, not in the main
+  checkout; formatting changes land with the merge; and `[commands].setup` must make what a check
+  needs from ignored folders such as `node_modules`, because the main checkout's are not used.
+  Single ignored files (`*.local.*`, `.env`) are copied (`integration.md`, "The temporary
+  worktree"). No ravdo.toml key changed.
+- Workers: `ravdo resume` starts with the close-out steps still owed, each with the command that
+  settles it: a launched worker whose task is not claimed, a complete handoff not merged, a merged
+  task not Done, and handoff follow-ups not on the board. It works them out from git, the board,
+  handoffs and telemetry, and says so when nothing is owed or it cannot tell. `--json` has them under
+  `owed` (null when unknown). To stay within 40 lines, it now lists at most 4 tasks in progress, 3
+  handoffs and 5 worktrees, also in `--json`. No ravdo.toml key changed.
+- Check: a job whose command found nothing to run is no longer reported as passed. A Node project
+  without test, lint or format scripts now ends with `Checks passed; not configured: format_check,
+  lint, test.` in place of `All checks passed.`; the same goes for Python without ruff, Rails without
+  rubocop and Godot without `.gd` files (`nothing to check`). The exit status stays 0. The worker
+  contract and `AGENTS.md` say when a worker may hand off with that line. A command of your own can
+  report a skip too (`checks.md`, "The result line"). No ravdo.toml key changed.
+- Workers: `ravdo worker launch` now refuses a launch above `policy.max_workers` (default 3), or a
+  Codex launch above `policy.max_codex` (default 1), before it creates a worktree, and names the
+  workers that hold the slots. Both were only stated in the process docs. `0` allows no such worker.
+  A custom launcher without a `[worker] monitor` holds a worker's slot until its worktree is removed.
+  No ravdo.toml key changed.
+- Workers: `ravdo worker finish` completes in a project without a `format` command, as the generic
+  preset leaves it: it says so and goes on to `check --full`. It used to stop after the merge. Run
+  it again for a task left that way. No ravdo.toml key changed.
+- Telemetry: `harvest` now reads the branch the project merges to. It read `main` unless
+  `[telemetry] base_branch` said otherwise, so a `master` project derived no outcomes. That key now
+  defaults to empty, which follows `[policy] base_branch`, else the repository's default branch; an
+  explicit value still wins. `harvest` warns when git does not know the branch.
+- Telemetry: `telemetry prices` reads each provider's page on its own. A page that cannot be
+  fetched or parsed no longer blocks the other provider's prices; it is named and the command exits
+  1. OpenAI cells with short and long context prices parse, costed at the short price, which can
+  underestimate. The shipped prices add `claude-opus-5-6` and `claude-sonnet-5-6`. No ravdo.toml
+  key changed.
+- Workflow: with a separate workflow repository, the code repository no longer holds the framework.
+  `ravdo workflow external` and `ravdo init --workflow` leave three files in `.ravdo/`: the command, an
+  ignore file and `pin.json` with the version and its checksum. The first command fetches that release
+  with git once per version, keeps it in `~/.cache/ravdo` and refuses files that do not match. For a
+  mirror or a private repository set `git config ravdo.source`, or `RAVDO_SOURCE` in CI. `upgrade`
+  changes the pin, runs migrations on the workflow folder and refuses when that folder is not clean;
+  `workflow internal` commits the framework again. A custom launcher gets `prepare` for every worker of
+  such a project (`plugins.md`, "Pinned framework"; the guide). Other projects do not change. No
+  ravdo.toml key changed.
+- Workflow: `ravdo workflow external <path>` moves a project's board, records, process docs,
+  `ravdo.toml`, plugins, telemetry and agent instructions into a separate private repository, and
+  `ravdo workflow internal` moves them back. Both commit in both repositories, refuse a dirty
+  checkout, a live worker or a stopped `worker finish` or `close`, and keep Git history as it is.
+  `AGENTS.md` and `CLAUDE.md` become fixed stubs; `ravdo instructions` prints the full files.
+  `ravdo init --workflow <path>` (also asked interactively, off by default) starts a project this
+  way. In such a project `check` first fails on a workflow file that is tracked, staged or not
+  ignored, on a changed stub and on a task id in an unpushed commit message. `upgrade` refreshes
+  the instructions in the workflow folder. Without the option nothing changes (`plugins.md`,
+  "Separate workflow folder"; the guide). No ravdo.toml key changed.
+- Licensing: the `node` preset's `[commands].licenses` command now covers pnpm, yarn and bun
+  lockfiles; it used to fail with them. They name no licenses, so it reads the installed packages:
+  run `ravdo setup` before `check`. A locked package that is not installed, such as an optional one
+  for another system, has an unknown license and fails the check. Plug'n'Play installs and
+  `bun.lockb` are refused with a message (`presets.md`, `licensing.md`). No ravdo.toml key changed.
+- Workers: while a sandboxed Claude worker exists, `ravdo worker` commands warn when `HEAD`, the index
+  or a ref of the main checkout is not where git's own logs, the tags recorded at launch or your files
+  say it should be. A worker command that was running while you used git there could have changed it
+  (`worker-sandbox.md`). A worker launched before this version has no tag record, so its tags are not
+  checked. No ravdo.toml key changed.
+- Workers: a sandboxed Claude worker's shell can no longer read a credential file that was replaced
+  while its command ran, such as `~/.claude.json`. The home folder is hidden and its other entries at
+  launch are shown again, so what is added to it later is not visible to that worker. A shell write
+  to a place in home or the main checkout that is not opened may no longer fail: it is dropped when
+  the command ends (`worker-sandbox.md`). No ravdo.toml key changed.
+- Workers: the shipped Claude settings ask before far fewer commands. With `[worker] sandbox = "off"`
+  a Claude worker is asked about `ravdo changelog`, a bare `git commit`, `git commit --amend`,
+  `--no-verify` and `-n`, and `git add --force` and `-f`; other spellings and options now run without
+  a prompt. Deny rules and sandboxed workers are unchanged. No ravdo.toml key changed.
+- Workflow: first part of keeping the workflow in a separate private repository (ADR-0009). With
+  `git config ravdo.workflow <path>` in the code repository, or `RAVDO_WORKFLOW`, ravdo reads
+  `ravdo.toml`, the board, records, telemetry and project plugins from that folder
+  (`plugins.md`, "Separate workflow folder"). Without the link nothing changes. No ravdo.toml key
+  changed.
+- Workers: with a separate workflow repository, `ravdo worker` claims tasks and commits the board and
+  records there, and the code repository gets only a merge whose message names no task or branch.
+  `worker finish` pushes the code before the workflow, and running it again after a stop at any step
+  does what is left. Sandboxed workers read the workflow folder and cannot write it
+  (`integration.md`, "Separate workflow repository"). No ravdo.toml key changed.
+- Adapters: every plugin and adapter also gets `RAVDO_CODE_ROOT`, the code checkout. The board, records
+  and telemetry conformance suites now use separate folders for it and `RAVDO_ROOT`, and fail an
+  adapter that writes in the code one. A Python board that finds `.ravdo/lib` through `RAVDO_ROOT`
+  should use `RAVDO_CODE_ROOT`.
+- Workers: `worker approve` judges only one simple command. A chain, pipe, redirect, substitution,
+  variable (also `RAVDO_JOBS=4 ...`), glob, comment or backslash now escalates, whatever your lists
+  say, and so does an option of `git`, `grep`, `sed` or `wc` that the policy does not list. Nothing that
+  escalated before is allowed now. A denied command inside such a line, as in `git status && git push`,
+  escalates instead of being denied, so `--once` can answer it: read the whole line. With
+  `auto = true` the watch answers fewer prompts (`worker-approvals.md`). No ravdo.toml key changed.
+
 ## 0.4.0
 
 - Licensing: a preset can report dependency licenses to the `licensing` check through the new

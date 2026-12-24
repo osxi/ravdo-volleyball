@@ -22,8 +22,13 @@ from . import (
     monitor,
     notifier,
     open_questions,
+    pinned,
+    telemetry,
+    worker_linked,
     worker_sandbox,
+    worker_slots,
     worker_state,
+    worker_traces,
 )
 
 FRAMEWORK = Path(__file__).resolve().parents[2]
@@ -65,7 +70,7 @@ USAGE = (
     "usage: ravdo worker close <ID> [--delete-branch]\n"
     "usage: ravdo worker commit <ID>\n"
     "usage: ravdo worker refresh <ID>\n"
-    "usage: ravdo worker prepare <ID> <branch> <worktree>   (a launcher runs it)\n"
+    "usage: ravdo worker prepare [<ID> <branch>] <worktree>   (a launcher runs it)\n"
     "usage: ravdo worker conformance [name|path]\n"
     "usage: ravdo worker monitor conformance [name|path]\n"
     "usage: ravdo worker notifier conformance [name|path]"
@@ -160,6 +165,7 @@ def render_contract(
     )
     if notes:
         extra += f"\n{notes}"
+    extra += worker_linked.contract(cfg)
     last = ONE_TURN if alone else ""
     if sandboxed:
         return text + extra + "\n" + worker_sandbox.CONTRACT.strip() + last
@@ -253,20 +259,25 @@ def record_codex_start(cfg: config.Config) -> None:
 def claim(cfg: config.Config, task_id: str, name: str, base: str, record: str) -> str | None:
     """Claim the task on the base branch: In Progress, the assignee and the provider record, then
     one commit of the task file alone. None on success, otherwise why it was not done.
+
+    With a separate workflow repository the claim is a commit there, on that repository's own
+    default branch: `base` and [policy] base_branch are the code's.
     """
-    root = str(cfg.root)
+    home = cfg.workflow
     try:
-        branch = git_out(cfg.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+        if cfg.linked:
+            base = config.default_branch(home)
+        branch = git_out(home, "rev-parse", "--abbrev-ref", "HEAD").strip()
         if branch != base:
-            return f"{root} is on {branch}, not {base}"
+            return f"{home} is on {branch}, not {base}"
         backend = board_backend.resolve(cfg)
         rel = backend.call("get", task_id).get("path")
         if not isinstance(rel, str) or not rel:
             return f"the board gave no task file path for {task_id}"
-        target = (cfg.root / rel).resolve()
-        if not target.is_file() or not target.is_relative_to(cfg.root.resolve()):
+        target = (home / rel).resolve()
+        if not target.is_file() or not target.is_relative_to(home.resolve()):
             return f"the board's task file path {rel!r} is not a file in the project"
-        if git_out(cfg.root, "status", "--porcelain", "--", rel).strip():
+        if git_out(home, "status", "--porcelain", "--", rel).strip():
             return f"{rel} has uncommitted changes"
         rc = backend.passthrough(
             [
@@ -284,8 +295,8 @@ def claim(cfg: config.Config, task_id: str, name: str, base: str, record: str) -
         )
         if rc:
             return f"the board's task edit exited {rc}"
-        git_out(cfg.root, "add", "--", rel)
-        git_out(cfg.root, "commit", "-q", "-m", f"Claim {task_id} for {name}", "--", rel)
+        git_out(home, "add", "--", rel)
+        git_out(home, "commit", "-q", "-m", f"Claim {task_id} for {name}", "--", rel)
     except (adapter.AdapterError, OSError, RuntimeError) as err:
         return str(err)
     return None
@@ -324,16 +335,21 @@ def launched(
     """After the contract is accepted: count a Codex start, claim the task, name the watch."""
     kind, model, effort = provider
     branch, wt, handoff, base = where
+    worker_slots.note(cfg, branch, name, kind)
+    telemetry.start_counts(cfg, task_id)
     if kind == "codex":
         record_codex_start(cfg)
     print(f"{verb} {name} ({kind} {model} {effort}) on {branch} in {wt}")
     record = f"Launched {name}: provider {kind}, model {model}, effort {effort}."
     problem = claim(cfg, task_id, name, base, record)
     if problem is None:
-        print(f"claimed {task_id} on {base} for @{name}")
+        print(
+            f"claimed {task_id} {f'in {cfg.workflow}' if cfg.linked else f'on {base}'} for @{name}"
+        )
     else:
         print(f"ravdo: worker: could not claim {task_id}: {problem}", file=sys.stderr)
-        print(f'claim on {base}: {cfg.cli} backlog task edit {task_id} -s "In Progress" -a @{name}')
+        by_hand = f"claim and commit it in {cfg.workflow}" if cfg.linked else f"claim on {base}"
+        print(f'{by_hand}: {cfg.cli} backlog task edit {task_id} -s "In Progress" -a @{name}')
     print(f"watch: {cfg.cli} worker watch {name} {wt} {handoff}")
 
 
@@ -353,10 +369,11 @@ def launch(cfg: config.Config, args: list[str]) -> int:
     title = task_title(task)
     if not title:
         return fail(f"task {task_id} not found on the board", 1)
-    refusal = open_question_refusal(task_id, task)
+    refusal = open_question_refusal(task_id, task) or worker_linked.problem(cfg)
     if refusal:
         return fail(refusal, 1)
     refusal = codex_cap_refusal(cfg) if kind == "codex" else None
+    refusal = refusal or worker_slots.refusal(cfg, kind)
     if refusal:
         return fail(refusal, 1)
     low = prefix.lower()
@@ -409,6 +426,9 @@ def launch(cfg: config.Config, args: list[str]) -> int:
         }
         if sandboxed:
             req["prepare"] = worker_sandbox.prepare_command(task_id, branch)
+        elif unpack := unpack_command(cfg):
+            req["prepare"] = unpack
+        worker_slots.note_launch(cfg, branch, name, kind)
         result = selected.call("launch", payload=req)
         if sandboxed and not settings.is_file():
             raise RuntimeError(
@@ -428,6 +448,14 @@ def launch(cfg: config.Config, args: list[str]) -> int:
     return 0
 
 
+def unpack_command(cfg: config.Config) -> list[str] | None:
+    """What the launcher runs for a worker without ravdo's sandbox: a pinned framework is unpacked
+    before the agent reads `.ravdo/`. None for a committed one."""
+    if not pinned.is_pinned(cfg.root):
+        return None
+    return [sys.executable, str(FRAMEWORK / "ravdo"), "worker", "prepare"]
+
+
 def sandbox_preflight(cfg: config.Config, kind: str, branch: str) -> bool:
     """True for a sandboxed launch; refuses one that cannot be, before anything is created."""
     if kind != "claude":
@@ -437,6 +465,7 @@ def sandbox_preflight(cfg: config.Config, kind: str, branch: str) -> bool:
     reason = worker_sandbox.unavailable()
     if reason:
         raise worker_state.Refused(f"{reason}. {worker_sandbox.OPT_OUT}")
+    worker_sandbox.check_workflow(cfg)
     worker_sandbox.extra_writes(cfg)
     worker_sandbox.clear_stale(cfg, branch)
     outside = worker_sandbox.leaks_in_user_settings()
@@ -470,7 +499,7 @@ def git_out(wt: Path, *args: str) -> str:
 
 def last_line(path: Path) -> str:
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return ""
     return lines[-1] if lines else ""
@@ -564,6 +593,7 @@ def main(cfg: config.Config, args: list[str]) -> int:
         worker_state.guard(cfg.root)
     except worker_state.Refused as err:
         return fail(str(err), 1)
+    worker_traces.warn(cfg.root)
     if args[:2] == ["notifier", "conformance"]:
         from . import notifier_conformance
 

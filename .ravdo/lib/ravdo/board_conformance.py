@@ -11,7 +11,6 @@ import json
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from . import adapter_conformance, board_backend, config, plugins, taskshape
@@ -28,7 +27,7 @@ class Suite(adapter_conformance.Suite):
 
     def race(self, titles: list[str]) -> list[tuple[int, dict]]:
         """Run one create per title at the same time, each its own process."""
-        with plugins.protocol_env(self.backend.cfg) as env:
+        with plugins.protocol_env(self.backend.cfg, self.backend.home) as env:
             procs = [
                 subprocess.Popen(
                     [str(self.backend.path), "create"],
@@ -37,7 +36,7 @@ class Suite(adapter_conformance.Suite):
                     stderr=subprocess.DEVNULL,
                     text=True,
                     env=env,
-                    cwd=self.backend.cfg.root,
+                    cwd=self.backend.home,
                 )
                 for _ in titles
             ]
@@ -51,14 +50,14 @@ class Suite(adapter_conformance.Suite):
 
     def raw_create(self, text: str) -> tuple[int, dict]:
         """One create whose stdin is `text` verbatim (not JSON-encoded): (exit code, output)."""
-        with plugins.protocol_env(self.backend.cfg) as env:
+        with plugins.protocol_env(self.backend.cfg, self.backend.home) as env:
             proc = subprocess.run(
                 [str(self.backend.path), "create"],
                 input=text,
                 capture_output=True,
                 text=True,
                 env=env,
-                cwd=self.backend.cfg.root,
+                cwd=self.backend.home,
                 timeout=120,
             )
         return proc.returncode, json.loads(proc.stdout or "{}")
@@ -172,7 +171,7 @@ def checks(s: Suite) -> None:
         assert problems == [], problems
 
     def records_sync():
-        root = s.backend.cfg.root
+        root = s.backend.home
         record = root / "docs/records/adr/0001-pick-a-thing.md"
         record.parent.mkdir(parents=True, exist_ok=True)
         record.write_text(
@@ -229,26 +228,23 @@ def checks(s: Suite) -> None:
 def target(spec: str, cfg: config.Config | None) -> tuple[str, Path]:
     """(name, executable) for a backend name or path, resolved like [board] backend."""
     cfg = cfg or config.Config(Path.cwd(), config.DEFAULTS)
-    backend = board_backend.resolve(
-        config.Config(cfg.root, config.merge(cfg.data, {"board": {"backend": spec}}))
-    )
+    backend = board_backend.resolve(cfg.having({"board": {"backend": spec}}))
     return backend.name, backend.path
 
 
 def run(spec: str, cfg: config.Config | None = None) -> list[tuple[str, bool, str]]:
     """(check, passed, detail) for every check, against a fresh scratch project."""
     name, path = target(spec, cfg)
-    root = Path(tempfile.mkdtemp(prefix="ravdo-conformance-")).resolve()
-    try:
+    with adapter_conformance.two_roots("ravdo-conformance-") as (code, root):
         # asdf and mise pick tool versions from the working directory, which is the scratch root.
-        pins = (cfg.root if cfg else Path.cwd()) / ".tool-versions"
+        pins = (cfg.workflow if cfg else Path.cwd()) / ".tool-versions"
         if pins.is_file():
             shutil.copyfile(pins, root / pins.name)
         bridge = dict(
             (cfg.get("board", "cli") if cfg else None) or {}
         )  # cli-bridge: same commands, own scratch root
         if bridge:
-            bridge.setdefault("base", str(cfg.root))
+            bridge.setdefault("base", str(cfg.workflow))
         data = config.merge(
             config.DEFAULTS,
             {
@@ -256,11 +252,9 @@ def run(spec: str, cfg: config.Config | None = None) -> list[tuple[str, bool, st
                 "board": {"backend": str(path), "cli": bridge},
             },
         )
-        suite = Suite(board_backend.Backend(config.Config(root, data), name, path))
+        suite = Suite(board_backend.Backend(config.Config(code, data, root), name, path))
         checks(suite)
         return suite.results
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
 
 
 def report(results: list[tuple[str, bool, str]]) -> int:

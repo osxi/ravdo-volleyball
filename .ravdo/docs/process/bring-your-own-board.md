@@ -31,9 +31,10 @@ Rules:
 
 - A template is split like a shell line (nothing runs through a shell). ravdo appends the verb's
   arguments (`get AB-3` runs `tools/shell-board get AB-3`).
-- The command runs in the project root with the protocol environment (`RAVDO_ROOT`,
-  `RAVDO_CONFIG`, `RAVDO_PROTOCOL`) plus `RAVDO_BOARD_VERB`. `create`, `records-sync` and `init`
-  get their JSON on stdin.
+- The command runs in the project root (with a
+  [separate workflow folder](plugins.md#separate-workflow-folder), in that one) with the protocol
+  environment (`RAVDO_ROOT`, `RAVDO_CODE_ROOT`, `RAVDO_CONFIG`, `RAVDO_PROTOCOL`) plus
+  `RAVDO_BOARD_VERB`. `create`, `records-sync` and `init` get their JSON on stdin.
 - It prints one JSON object on stdout and exits 0. To refuse, print `{"error": "..."}` and exit
   1. A non-zero exit with no JSON reports the exit code and stderr; output that is not JSON,
   a missing command and a timeout each name the verb and the command.

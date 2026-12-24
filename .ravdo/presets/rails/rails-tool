@@ -12,13 +12,22 @@
 #           asks when commands.test_full is unset)
 # rspec is detected by .rspec, spec/rails_helper.rb or rspec-rails in Gemfile.lock.
 # rubocop is configured by bin/rubocop, .rubocop.yml or rubocop in Gemfile.lock; without any of
-# them lint and format are skipped with a note on stderr and exit 0.
+# them lint and format are skipped with a note on stderr and exit 0. The note starts with
+# "ravdo-skip:", which `ravdo check` reads to name the job on its result line (checks.md).
 # A bin/ stub (bin/rspec, bin/rails, bin/rubocop) is used when present, else `bundle exec`.
 # RAILS_TOOL_DRY=1 prints the command instead of running it. Extra arguments go to the tool.
+# `resolve <command>` (`ravdo doctor` asks, for test, test-full, lint and format) prints the command
+# line that would run, one argument per line, and runs nothing.
 set -eu
 
 cmd="${1:-}"
 [ "$#" -gt 0 ] && shift
+resolve=""
+if [ "$cmd" = resolve ]; then
+	resolve=1
+	cmd="${1:-}"
+	[ "$#" -eq 0 ] || shift
+fi
 
 case "$cmd" in
 setup | test | test-full | lint | format | doctor) ;;
@@ -49,6 +58,10 @@ if [ "$cmd" = doctor ]; then
 fi
 
 go() {
+	if [ -n "$resolve" ]; then
+		printf '%s\n' "$@"
+		exit 0
+	fi
 	if [ -n "${RAILS_TOOL_DRY:-}" ]; then
 		echo "$*"
 		exit 0
@@ -101,7 +114,7 @@ if [ "$cmd" = test ] || [ "$cmd" = test-full ]; then
 	launch rails test "$@"
 fi
 
-has_rubocop || { echo "rails-tool: rubocop not configured; $cmd skipped" >&2; exit 0; }
+has_rubocop || { echo "ravdo-skip: not configured: rails-tool: rubocop not configured; $cmd skipped" >&2; exit 0; }
 if [ "$cmd" = format ]; then
 	launch rubocop -a "$@"
 fi

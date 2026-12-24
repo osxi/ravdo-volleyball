@@ -129,6 +129,11 @@ def _findings(output: bytes) -> list[dict]:
             and isinstance(dep["license"], str | None)
         ):
             raise ValueError(f"each dependency needs name, version and license, not {dep!r}")
+        if "not_judged" in dep and (
+            dep["not_judged"] != "optional dependency for another system"
+            or dep["license"] is not None
+        ):
+            raise ValueError(f"invalid not_judged dependency: {dep!r}")
     return found
 
 
@@ -149,6 +154,9 @@ def dependency_problems(root: Path, lic: dict, command: str, timeout: int) -> li
     errs = []
     for dep in found:
         who = f"dependency {dep['name']}@{dep['version']}"
+        if "not_judged" in dep:
+            print(f"{who}: not judged: {dep['not_judged']}")
+            continue
         name = (dep["license"] or "").strip()
         if not name:
             errs.append(f"{who}: license unknown")

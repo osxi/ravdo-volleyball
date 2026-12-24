@@ -38,7 +38,10 @@ The default config records `protocol = 1` under `[ravdo]`. v1 is deliberately sm
 
 - **Arguments**: everything after `<cmd>`, unchanged.
 - **Environment**: the caller's, plus
-  - `RAVDO_ROOT`: absolute path of the project root.
+  - `RAVDO_ROOT`: absolute path of the project root (for a board, records or telemetry adapter, of
+    the [workflow folder](#separate-workflow-folder), where its data is).
+  - `RAVDO_CODE_ROOT`: absolute path of the code checkout. The same folder as `RAVDO_ROOT` unless
+    the project has a separate workflow folder.
   - `RAVDO_PROTOCOL`: the protocol version ravdo speaks (`1`).
   - `RAVDO_CONFIG`: path to the resolved config as JSON (the same text as `ravdo config --json`).
     It is a temp file that ravdo deletes when the call ends; copy it if you need it later.
@@ -58,6 +61,82 @@ project's file, keys sorted, TOML dates as ISO text, no timestamps, so the outpu
 every run. Read `RAVDO_CONFIG` inside a plugin; call `ravdo config --json` from anything else.
 
 A change to the protocol needs a new number, a migration and a CHANGELOG entry (ADR-0002).
+
+## Separate workflow folder
+
+A project can keep its workflow in a second repository, cloned outside the code checkout (ADR-0009).
+`ravdo workflow external <path>` moves an existing project over and sets the link, `ravdo init
+--workflow <path>` starts a project that way, and `ravdo workflow internal` moves it back. In another
+clone, set the link yourself, once for all its worktrees:
+
+```sh
+git config ravdo.workflow /absolute/path/to/the/workflow/clone
+```
+
+`RAVDO_WORKFLOW=<path>` does the same for CI and wins over the git setting. A leading `~` is
+expanded; a global git setting is ignored. Without a link nothing changes: both roots are the project.
+
+| Read from the workflow folder | Stays with the code |
+| --- | --- |
+| `ravdo.toml`, the board, records, `docs/process/`, `docs/product/vision.md`, telemetry, `.ravdo-plugins/`, `.ravdo-docs-budget.json`, relative executable paths in `ravdo.toml` (`[commands.override]`, adapters), and the root agent entry files | `.ravdo/` (a [pin](#pinned-framework)), `[commands]` and check jobs, worktrees, `reports/`, and fixed stubs in place of the entry files |
+
+The stubs say to run `ravdo instructions`, which prints the workflow folder's entry files
+(`AGENTS.md` and, where the project has one, the second agent's); edit those. `ravdo upgrade`
+refreshes their managed blocks there, for you to commit. The board and records paths are the ones
+the adapters' `paths` capability names.
+
+**Switching** refuses, before it changes anything, when either repository has uncommitted changes,
+the code checkout is not on its base branch, a worker record or another worktree exists, a
+`worker finish` or `close` stopped before its end (`reports/finish/`; run `worker finish <ID>`
+again), or a file would be overwritten. It commits in both repositories, and a switch that fails
+puts both back. Git history keeps the old copies; ravdo never rewrites it. The workflow folder's
+ignore lines go in its `.gitignore`; the code repository's go in `.git/info/exclude`, and its
+`.gitignore` block loses the lines that name workflow files.
+
+With a link, `ravdo check` starts with a `workflow` step. It fails on a workflow file that is
+tracked, staged or not ignored in the code repository, on a changed or missing stub, and on a task id
+in the message of a commit that no remote has. Commits made before the switch are not read
+(`ravdo.workflowSince` in git config marks where to start). The [privacy scan](checks.md#privacy-scan)
+reads both repositories.
+
+A link that is empty, not absolute, or names no folder with a `ravdo.toml` stops every project
+command with one message; ravdo never reads the code checkout's files instead. `ravdo doctor` names
+the folder in use. Board, records and telemetry adapters run in the workflow folder. Their
+conformance suites use two scratch folders and fail an adapter that writes in `RAVDO_CODE_ROOT`.
+How a wave runs across the two repositories is in
+[integration](integration.md#separate-workflow-repository).
+
+### Pinned framework
+
+After a switch, or `init --workflow`, git tracks three files in the code repository's `.ravdo/`: the
+command `ravdo`, `pin.json` and `.gitignore`. The pin holds the version and a sha256 over all files of
+that release, and a commit when the release's tag does not have the installed files. The first command
+in a checkout fetches the release with git, checks it and unpacks it beside the three, so every path
+under `.ravdo/` works as in a committed install. Every later command checks the files again and
+refuses, with their names, when one was changed or added.
+
+| Setting | Meaning |
+| --- | --- |
+| `git config ravdo.source <url or absolute path>` | Where to fetch from: a mirror, a private repository or a local clone. Per clone; a global setting is ignored. Default: ravdo's public repository, but a pin with a commit has no default |
+| `RAVDO_SOURCE` | The same for CI; wins over the git setting |
+| `RAVDO_CACHE` | The cache folder, an absolute path. Default: `$XDG_CACHE_HOME/ravdo`, else `~/.cache/ravdo` |
+
+The fetch uses your existing Git login and never asks for one. It is needed once per version and
+user: other checkouts unpack from the cache, and `worker launch` unpacks a worker's worktree before
+its setup runs. Several checkouts can start at once on one cache; while it is empty, each fetches for
+itself. A pin is written only when the source serves exactly the installed files.
+
+A pin with a commit needs a source that you name with one of the first two settings; the public
+address counts. Without one every command refuses before it fetches, unpacks or runs anything, also
+when the files are already there, and prints how to move the pin to a release or name the source.
+Such a pin is written only when its source is named, and then ravdo says what each clone and CI must
+set. The fetch, `check` and `doctor` name the commit. The guide says what naming the public address
+means and how to review a changed pin.
+
+`ravdo upgrade` commits the new pin. Migrations, instructions and `.ravdo/lock.json`, which
+`workflow internal` needs, change in the workflow folder, for you to commit; it must be clean before.
+A project linked by hand keeps its committed framework; run `workflow internal`, then `external`, to
+pin it.
 
 ## Writing one
 
@@ -177,6 +256,41 @@ plugin directories the name must be exactly `ravdo-<cmd>` (no extension); on `PA
 - `ravdo board conformance` copies only the `.tool-versions` in the project root. Versions set in
   a parent directory's file, or only in `.nvmrc`, `mise.toml` or another file, do not reach the
   scratch project.
+- Separate workflow folder: the spelling check reads only the code checkout.
+- Separate workflow folder: only the root entry files move. Entry files in subfolders, the agents'
+  settings folders and the `.gitattributes` block stay with the code.
+- Separate workflow folder: of a tool `ravdo.toml` names by relative path, only that file moves, not
+  what it loads. A relative path under `.ravdo/` or outside the project stops the switch.
+- Separate workflow folder: ignored files move only from `telemetry/` and the board and records
+  folders.
+- Separate workflow folder: a branch made before the switch still holds the files; merging it brings
+  them back, and `check` reports them.
+- Separate workflow folder: `upgrade --sync-agents` that drops an agent leaves the managed block in
+  that agent's entry file in the workflow folder.
+- Pinned framework: in a worktree you make yourself, run any `.ravdo/ravdo` command once before you
+  use another file under `.ravdo/`.
+- Pinned framework: credentials set in the code repository's own git config are not used for the
+  fetch; global ones are.
+- Pinned framework: a worker may not get `RAVDO_SOURCE` from your shell. With a pin that has a commit,
+  name the source with `git config`, which every worktree shares.
+- Pinned framework: once a source is named, `upgrade` leaves a pin with a commit alone until a newer
+  version is out. To move it to the release of its own version, unset the source and run the command
+  that the refusal prints, with `--to` and that version.
+- Pinned framework: Python's bytecode caches (`__pycache__`) in `.ravdo/` are not checked.
+- Pinned framework: the file system must keep the executable bit, or the checksum never matches.
+- Pinned framework: git leaves the unpacked files in place when it moves to a commit with a committed
+  framework. Files that commit lacks, such as another agent's worker file, then show as untracked.
+  `rm -r .ravdo && git restore .ravdo` clears them.
+- Separate workflow folder: a switch killed outright (SIGKILL, power loss) is not undone. Look at
+  `git status`, `git log` and `git config ravdo.workflow` before you run it again.
+- Separate workflow folder: the link is per repository, so two ravdo projects in one repository share
+  it.
+- Separate workflow folder: asdf and mise pick the board CLI's Node version from the workflow folder,
+  which needs its own `.tool-versions`.
+- Separate workflow folder: run ravdo from the code checkout. In the workflow folder it takes that
+  folder for the whole project, and its commands run there.
+- When git refuses to read the repository ("dubious ownership", common in CI containers), its link
+  is not seen; set `RAVDO_WORKFLOW` there.
 
 ## Check runners
 
@@ -201,6 +315,8 @@ Run each `cmd` as a shell string in the project root (the runner calls the confi
 directly, not through `ravdo test` or a `[commands.override]`; `ravdo command conformance` pins this), writing stdout and stderr to the root-relative `log` path.
 At most `jobs` run at once (all when null); a non-null cap is also each job's `RAVDO_JOBS`. A job still running `timeout` seconds after it
 started is killed with its children, the log ends with `timed out after Ns`, and `rc` is nonzero.
+Add nothing else to the log: `check` reads its last line to tell a job that did nothing from a pass
+([the result line](checks.md#the-result-line)); `rc` is 0 for both.
 A job that fails does not stop the others. One `check` calls `run` up to twice: format and lint,
 then, only when those pass, the other jobs ([checks.md](checks.md#format-and-lint-first)). The second
 call's `cmd` strings may start with `export RAVDO_JOBS=N;`, which wins over `jobs`

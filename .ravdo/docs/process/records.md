@@ -63,9 +63,11 @@ concurrent creates, statuses, read-only calls, sync idempotence and board views.
 ## Records profile (protocol 1)
 
 Use ADR-0007's shared transport: one executable call per verb, JSON object on stdin and
-stdout, root working directory, `RAVDO_ROOT`, `RAVDO_PROTOCOL` and temporary resolved
-`RAVDO_CONFIG`. Capabilities are negotiated before domain calls. Calls time out after
-120 seconds with shared child cleanup. Unknown result fields are ignored.
+stdout, root working directory, `RAVDO_ROOT`, `RAVDO_CODE_ROOT`, `RAVDO_PROTOCOL` and temporary
+resolved `RAVDO_CONFIG`. The root is the [workflow folder](plugins.md#separate-workflow-folder) when
+the project has a separate one, and record paths are relative to it. Capabilities are negotiated
+before domain calls. Calls time out after 120 seconds with shared child cleanup. Unknown result
+fields are ignored.
 
 | Verb and arguments | Input object | Result object |
 | --- | --- | --- |

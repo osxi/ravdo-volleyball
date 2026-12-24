@@ -1,7 +1,5 @@
 """Select the records profile through ADR-0007's shared transport."""
 
-from pathlib import Path
-
 from . import adapter, config, markdown_records, plugins, recordshape
 
 DEFAULT = "markdown-files"
@@ -78,10 +76,6 @@ def resolve(cfg: config.Config) -> Store:
     )
 
 
-def for_root(root: Path) -> Store:
-    cfg = (
-        config.load(root)
-        if (root / config.CONFIG_NAME).is_file()
-        else config.Config(root, config.DEFAULTS)
-    )
-    return resolve(cfg)
+def for_root(project: config.Project) -> Store:
+    """The records store of a project, given as its Config or a folder (config.of)."""
+    return resolve(config.of(project))

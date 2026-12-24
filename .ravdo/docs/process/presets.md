@@ -75,6 +75,21 @@ An existing Rust project keeps plain `cargo test` and `cargo clippy` until it se
 `test = "sh .ravdo/presets/rust/rust-tool test"` and
 `lint = "sh .ravdo/presets/rust/rust-tool lint --all-targets -- -D warnings"` under `[commands]`.
 
+## Python test runner
+
+The `python` preset's `test` runs pytest when the project configures it (`[tool.pytest` in
+`pyproject.toml`, `pytest.ini`, `[pytest]` in `tox.ini`, a `conftest.py`) or declares it: `pytest`
+in `requirements-dev.txt`, the `dev` extra, the `dev` dependency group or `[tool.uv]
+dev-dependencies`. Otherwise it runs unittest discovery. Declared but not installed pytest fails and
+names `.ravdo/ravdo setup`. A run that collects no tests passes, and `check` names it (`no tests
+ran: test`) in place of `All checks passed.`.
+
+In a src layout with a `[project]` table, `test`, `run` and `shot` put this checkout's own `src/`
+first on `PYTHONPATH` when they run without uv, so worktrees that share a virtual environment each
+use their own code. The `.pth` file that `setup` writes there names one checkout: `setup` in a
+linked worktree leaves it alone while it names another existing checkout, and `setup` in the main
+checkout takes it back. With a `uv.lock` and uv, each worktree has its own environment.
+
 ## Format check
 
 `[commands].format_check` fails on an unformatted file, and `check` runs it before `test`
@@ -94,11 +109,12 @@ The Node `format-check` never runs the `format` script, which rewrites files. It
 `format:check` script when there is one. Else, when the `format` script is exactly
 `prettier --write .`, `prettier . --write` or `prettier -w .`, or there is no `format` script and
 prettier is configured, it runs `prettier --check`. With any other `format` script it prints a
-note and passes: add `format:check`. In place of a `format` script it installs nothing
+note and passes, and the result line of `check` names `format_check` as not configured: add
+`format:check`. In place of a `format` script it installs nothing
 (`npm exec --no`), and under bun, where `bun x` would fetch a missing prettier, it skips with the
 same note.
 
-`.ravdo/` is left out by `ruff format` in the `python` helper. Prettier run by the `node` helper
+`.ravdo/` is left out by `ruff check` and `ruff format` in the `python` helper. Prettier run by the `node` helper
 leaves out `.ravdo/`, `backlog/`, `docs/records/`, `docs/process/charter.md`, `AGENTS.md` and
 `CLAUDE.md`, in `format` and `format-check`. That includes a `format` or `format:check` script that is
 just prettier over `.` (`prettier --write .`, `prettier . --write`, `prettier -w .`; to check,
@@ -106,6 +122,29 @@ just prettier over `.` (`prettier --write .`, `prettier . --write`, `prettier -w
 
 Upgrade does not add the key. An existing project adds its preset's line from the table under
 `[commands]` in `ravdo.toml`, then runs `.ravdo/ravdo format` once.
+
+## What doctor checks
+
+For `lint`, `format`, `format_check`, `test` and `test_full`, `doctor` names the tool a bundled preset
+runs. It asks the wrapper itself (`sh .ravdo/presets/<name>/<name>-tool resolve <command>` prints the
+command line and runs nothing), then makes one harmless call, such as `ruff --version`.
+
+| Line | Meaning | Fails doctor |
+| --- | --- | --- |
+| `ok` | the tool runs; or it was found and the line says what was not run | no |
+| `MISSING` | the tool is missing or does not run (with its first error line), so `check` fails too | yes |
+| `info` | not configured, nothing to check, or not checked because a run may download or install first | no |
+
+A probe installs nothing, changes no project file and uses no network. Downloads are turned off in
+Corepack, pnpm, rustup, Go, uv, mise, proto and Bundler, a tool that still tries to connect through
+the proxy variables is stopped, and each probe ends after 20 seconds. Volta shims, `uv run`, `uvx`, a
+Rails `bin/` stub and tools of a `package.json` script other than eslint, prettier, vitest and jest are
+not run.
+
+For Python, `doctor` also says when `setup` will refuse, for example with no active virtual
+environment. That line alone does not fail it, since `check` may work with tools from elsewhere.
+Commands of your own keep the plain line that names their first word, and so does a preset command
+joined with `||`, `;` or a pipe.
 
 ## Dependency licenses
 
@@ -122,10 +161,24 @@ never the network, and never guesses. ravdo applies the allowlist
 ([licensing.md](licensing.md), "The check"). A command that cannot list every dependency exits
 non-zero and says why on stderr.
 
-Only the `node` preset sets it (`sh .ravdo/presets/node/node-tool licenses`, npm lockfiles only).
-`python`, `rust`, `go`, `rails`, `godot` and `generic` do not report dependency licenses, and the
-`node` command fails with a pnpm, yarn or bun lockfile. Upgrade does not add the key: an existing
-Node project adds that line under `[commands]`.
+An absent optional Node package whose lockfile explicitly excludes this OS, CPU or Linux libc is
+reported with `"license": null` and `"not_judged": "optional dependency for another system"`. The check
+prints its name, version and reason every time and passes that finding. Under yarn 4, so is a missing
+package that only such a package needs. Other unknown licenses still fail. This is a finding within a
+running check, not a `ravdo-skip:` command result (CDR-0048).
+
+Only the `node` preset sets it (`sh .ravdo/presets/node/node-tool licenses`); `python`, `rust`,
+`go`, `rails`, `godot` and `generic` do not report dependency licenses. Upgrade does not add the
+key: an existing Node project adds that line under `[commands]`.
+
+| Node lockfile | Where the license comes from |
+| --- | --- |
+| `package-lock.json`, `npm-shrinkwrap.json` | the lockfile; the installed package where it names none |
+| `pnpm-lock.yaml` (versions 5, 6 and 9), `yarn.lock` (yarn 1, and 2 and newer), `bun.lock` | the installed `package.json` of the locked name and version: these lockfiles name no license, so run `.ravdo/ravdo setup` first |
+
+The command fails with nothing installed, a Plug'n'Play install (`.pnp.cjs`), a binary `bun.lockb`
+(`bun install --save-text-lockfile` writes the text one), a lockfile it cannot read in full, or one
+that misses a dependency `package.json` declares.
 
 ## Selection
 
@@ -175,7 +228,7 @@ The Godot preset has three prerequisites. Godot 4 is yours to install (on PATH, 
 GdUnit4 is a project addon committed under `addons/gdUnit4/`: copy a release there, or run
 `sh .ravdo/presets/godot/godot-tool setup` once, which downloads GdUnit4 6.2.3 (MIT) and never
 overwrites an existing addon; `ravdo setup` does not run it. Without the addon `test` fails before
-Godot starts, and `doctor` says the same. `lint` and `format` use `gdlint` and `gdformat` from PATH
+Godot starts, and `doctor` says the same and exits 1. `lint` and `format` use `gdlint` and `gdformat` from PATH
 (Godot 4 needs gdtoolkit 4.x), else run them through `uvx` as `GDTOOLKIT_SPEC` (default
 `gdtoolkit==4.5.0`), else fail naming the install command.
 The tools are GdUnit4 by Mike Schulze (MIT, https://github.com/MikeSchulze/gdUnit4) and gdtoolkit by
@@ -203,11 +256,12 @@ The Node helper prefers `package.json` scripts. Without a script, it detects too
 files or top-level `eslintConfig`, `prettier`, and `jest` keys in `package.json`. An empty
 config object counts as configured. It parses JSON with Python's standard library; nested
 keys and text mentioning config names do not configure tools. Existing Vitest config-file
-detection takes precedence over Jest. Unconfigured tools skip with a note and exit zero.
+detection takes precedence over Jest. Unconfigured tools skip with a note and exit zero, and `check`
+names the job on [its result line](checks.md#the-result-line).
 
 The Rails helper picks rspec (`.rspec`, `spec/rails_helper.rb` or `rspec-rails` in
 `Gemfile.lock`) over `rails test`, and a `bin/` stub over `bundle exec`, when the command runs.
-Without rubocop, lint and format skip with a note.
+Without rubocop, lint and format skip with a note, and `check` names `lint` on its result line.
 
 In a minitest app `test` runs `rails test`, which leaves out system tests, and `test_full`
 (`test --full`, `check --full`) runs `rails test:all`, which includes them. They need the browser
@@ -245,10 +299,20 @@ proves the suite catches broken presets.
 
 ## Known limitations
 
+- `doctor` can miss a preset tool that fails later: it does not judge a tool's own configuration,
+  the Go version `go.mod` asks for, a uv environment, a `package.json` script beyond its first
+  command, or a pytest that is there but broken.
+- `doctor` stops a download only in a tool that honors its off switch or the proxy variables; a
+  version manager that ignores both could still fetch a version.
 - Rails with rspec: the fast `test` leaves out `spec/system` only, so system specs elsewhere run. Its
   `--exclude-pattern` replaces one set in `.rspec`, and `./spec` as an argument still runs
   system specs.
 
+- Python `test` does not look for a declared pytest in other dependency groups (`test`, for one),
+  other extras, runtime dependencies, `-c` files, or a uv workspace root's `pyproject.toml`; a
+  plugin alone (`pytest-cov`) does not count. Add a `[tool.pytest.ini_options]` table there.
+- Python `test`: a pytest declared with a marker that excludes this machine still selects pytest.
+- Python with `[check.time_budget]` and no tests: `check` still fails, as no test times were written.
 - Python time budgets with pytest-xdist: only workers on this machine are supported; with `--tx`
   ssh or socket workers, which lack the preset's files, the run fails.
 - Python time budgets: a test's time leaves out `setUpClass` and `setUpModule` under unittest;
@@ -258,6 +322,13 @@ proves the suite catches broken presets.
 - Python `setup` with a `requirements-dev.txt` installs that file only: a src-layout package that
   imports a `pyproject.toml` runtime dependency the file does not list fails to import, and a src
   layout without a `[project]` table is not linked.
+- Python worktrees that share a virtual environment also share its installed dependencies, and only
+  `test`, `run` and `shot` use a worktree's own `src/`: a tool started without them (plain pytest,
+  an editor, a `[check.extra]` job) imports the checkout the `.pth` file names, normally main. When
+  main never ran `setup`, that is a worktree, until `setup` runs in main.
+- Python `test`, `run` and `shot` without uv use `src/` before an installed copy of the project and
+  the standard library: compiled modules that exist only in the installed copy are not found, and a
+  module in `src/` named like a standard one replaces it.
 - On Python before 3.11, `setup` with a `requirements-dev.txt` installs the file but does not link a src
   layout, and prints no note.
 - Python `setup` in a virtual environment without pip installs with uv, which does not read

@@ -21,17 +21,22 @@ from . import (
     gitattributes,
     hotspots,
     licensing,
+    pinned,
     privacy_scan,
     records,
     spelling,
     suite_limits,
     telemetry,
     time_budgets,
+    workflow,
 )
 from .config import Config
 
 CHECK_LOGS = Path("reports/check")
 GATES = ("format_check", "format", "lint")  # cheap jobs: the others start only when these pass
+REPORT_AT_END = ("privacy scan",)  # a finding fails the check, after the jobs have run
+NOT_CONFIGURED = "not configured"
+SKIP_LINE = re.compile(r"ravdo-skip: ([a-z][a-z ]*): (.+)")  # reason and detail (checks.md)
 
 
 def command_for(cfg: Config, name: str, full: bool) -> str:
@@ -44,19 +49,19 @@ def command_for(cfg: Config, name: str, full: bool) -> str:
 
 def quick_steps(cfg: Config) -> list[tuple[str, object]]:
     root = cfg.root
-    skip = tuple(cfg.get("privacy", "skip_prefixes", default=[]))
-    allow = tuple(e.lower() for e in cfg.get("privacy", "allow_emails", default=[]))
     steps = [
-        ("privacy scan", lambda: privacy_scan.main(root, skip, allow)),
-        ("records", lambda: records.main(["check"], root, cfg.prefix)),
+        ("privacy scan", lambda: privacy_scan.from_config(cfg)),
+        ("records", lambda: records.main(["check"], cfg, cfg.prefix)),
         (
             "board",
             lambda: board.main(
-                [], root, cfg.get("gates", "debt_label"), cfg.get("gates", "threshold")
+                [], cfg, cfg.get("gates", "debt_label"), cfg.get("gates", "threshold")
             ),
         ),
         ("docs budget", lambda: docs_budget.main(cfg)),
     ]
+    if cfg.linked:  # first: what does not belong in the code repository (ADR-0009 point 7)
+        steps.insert(0, ("workflow", lambda: workflow.guard(cfg)))
     changelog = cfg.get("project", "changelog", default=gitattributes.DEFAULT)
     guarded = cfg.get("check", "changelog_guard", default=True)  # false keeps the union rule
     if changelog != "" and guarded is not False:  # "" opts out of the union rule and the guard
@@ -126,11 +131,40 @@ def runner_for(cfg: Config) -> adapter.Adapter | None:
 RESULTS = {"run": {"success": bool, "jobs": list}}
 
 
+def skip_note(root: Path, result: dict) -> tuple[str, str] | None:
+    """(reason, detail) when the job exited 0 and the last line of its log says it did nothing.
+
+    The line, not an exit code: a wrapper execs the real tool, whose status may be any number.
+    """
+    log = (root / result["log"]).resolve()
+    if result["rc"] != 0 or not log.is_relative_to(root.resolve()):
+        return None
+    try:
+        with log.open("rb") as fh:
+            fh.seek(max(0, fh.seek(0, os.SEEK_END) - 4096))
+            lines = fh.read().decode("utf-8", errors="replace").split("\n")
+    except OSError:
+        return None
+    found = SKIP_LINE.fullmatch(next((ln.strip() for ln in reversed(lines) if ln.strip()), ""))
+    return (found[1], found[2]) if found else None
+
+
+def verdict(skips: dict[str, str]) -> str:
+    """The result line of a check with no failure; `skips` maps a job to why it did nothing."""
+    if not skips:
+        return "All checks passed."
+    reasons = dict.fromkeys(skips.values())
+    named = (f"{why}: {', '.join(n for n in skips if skips[n] == why)}" for why in reasons)
+    return f"Checks passed; {'; '.join(named)}."
+
+
 def show(root: Path, result: dict) -> None:
     """Print one finished job the way a streaming run does: a line, plus the log on failure."""
     name, rc, secs = result["name"], result["rc"], result["secs"]
     if rc == 0:
-        print(f"ok      {name} ({secs:.0f}s)", flush=True)
+        note = skip_note(root, result)
+        text = f"skip    {name} ({note[0]}: {note[1]})" if note else f"ok      {name} ({secs:.0f}s)"
+        print(text, flush=True)
         return
     print(f"== {name}: exit {rc} after {secs:.0f}s, log {result['log']}")
     log = (root / result["log"]).resolve()
@@ -222,12 +256,20 @@ def run(
         steps.append(("time budget", lambda: time_budgets.precheck(cfg, has_test)))
     if limited:
         steps.append(("suite limit", lambda: suite_limits.precheck(cfg, has_test)))
+    if text := pinned.notice(cfg.root):
+        print(f"note    {text}", flush=True)
+    held = []  # failed steps that let the run go on; each is reported at its end
     for name, fn in steps:
         print(f"== {name}", flush=True)
-        if fn() != 0:
-            print(f"FAILED: {name}")
-            record_result(cfg, [name], full)
-            return 1
+        if fn() == 0:
+            continue
+        if name in REPORT_AT_END:
+            held.append(name)
+            continue
+        for failure in [*held, name]:
+            print(f"FAILED: {failure}")
+        record_result(cfg, [*held, name], full)
+        return 1
     specs = []
     skipped = []
     for name in dict.fromkeys(names):
@@ -260,10 +302,11 @@ def run(
                 after = suite_limits.snapshot() if limited else None
     except adapter.AdapterError as err:
         print(err)
-        print("FAILED: check runner")
-        record_result(cfg, ["check runner"], full)
+        for failure in [*held, "check runner"]:
+            print(f"FAILED: {failure}")
+        record_result(cfg, [*held, "check runner"], full)
         return 1
-    failed = [r["name"] for r in results if r["rc"] != 0]
+    failed = held + [r["name"] for r in results if r["rc"] != 0]
     if not_run:
         print(f"not run: {', '.join(not_run)} (format and lint come first)")
     test = next((r for r in results if r["name"] == "test" and r["rc"] == 0), None)
@@ -279,10 +322,10 @@ def run(
     record_result(cfg, failed, full)
     if failed:
         return 1
-    verdict = (
-        f"Checks passed; not configured: {', '.join(skipped)}." if skipped else "All checks passed."
-    )
-    print(f"{verdict} ({time.monotonic() - start:.0f}s)")
+    why = {r["name"]: note[0] for r in results if (note := skip_note(cfg.root, r))}
+    why |= dict.fromkeys(skipped, NOT_CONFIGURED)
+    line = verdict({name: why[name] for name in names if name in why})
+    print(f"{line} ({time.monotonic() - start:.0f}s)")
     return 0
 
 

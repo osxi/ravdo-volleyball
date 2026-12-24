@@ -1,7 +1,7 @@
 """Evidence for human-approved model picks; never launches a worker."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from . import harvest, prices, report, share, store
 
@@ -74,9 +74,15 @@ def metrics(items, rates):
     known = [o for o in outs if "corrections" in o]
     costs = [
         report.group_cost(rates, s["attempts"])
-        if all("tokens" in a for a in s["attempts"])
-        else "unknown"
         for s in items
+        if all("tokens" in a for a in s["attempts"])
+    ]
+    priced = [c for c in costs if c != "unknown"]
+    # Before RV-385 a failure left at most a `check_full` of false, and no count.
+    failures = [
+        o.get("check_failures", 1)
+        for o in outs
+        if "check_failures" in o or o.get("check_full") is False
     ]
     times = [
         sum(a["duration_s"] for a in s["attempts"])
@@ -89,8 +95,12 @@ def metrics(items, rates):
         "fixes": average([o["corrections"] for o in known]),
         "check": average([bool(o["check_full"]) for o in outs if "check_full" in o]),
         "check_n": sum("check_full" in o for o in outs),
-        "cost": average(costs) if "unknown" not in costs else None,
+        "failed": sum(n > 0 for n in failures),
+        "failed_n": len(failures),
+        "cost": average(priced),
+        "cost_n": len(priced),
         "time": average(times) if len(times) == len(items) else None,
+        "models": Counter(m for s in items for m in {str(a["model"]) for a in s["attempts"]}),
     }
 
 
@@ -135,9 +145,22 @@ def evidence(scope, count, m, cohort):
         if m["check"] is None
         else (f"{m['check']:.0%} check-full ({m['check_n']} known)")
     )
+    failed = (
+        f"failed check-full in {m['failed']} of {m['failed_n']} counted slices"
+        if m["failed_n"]
+        else "check-full failures not recorded"
+    )
     cost = "unknown cost" if m["cost"] is None else f"about ${m['cost']:.2f} API-equivalent"
+    if 0 < m["cost_n"] < count:
+        cost += f" ({m['cost_n']} of {count} slices priced)"
     time = "unknown wall time" if m["time"] is None else f"{m['time'] / 60:.1f} min"
-    return f"{scope}: {count} slices, {first}, {fixes}, {check}, {cost}, {time}; cohort={cohort}"
+    models = ", ".join(
+        f"{name} ({n})" for name, n in sorted(m["models"].items(), key=lambda x: (-x[1], x[0]))
+    )
+    return (
+        f"{scope}: {count} slices, {first}, {fixes}, {check}, {failed}, {cost}, {time}; "
+        f"models: {models}; cohort={cohort}"
+    )
 
 
 def main(argv, cfg, db):

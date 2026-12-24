@@ -22,10 +22,11 @@ automation. Branch deletion stays opt-in too (`worker close --delete-branch`).
 | Handoff read | automated | `ravdo handoff <file>` summarizes the required headings |
 | Handoff review and correction round | intentionally manual | Accepting a slice is a judgment call; the correction text is a template |
 | CDR candidate disposition | intentionally manual | Promotion needs human acceptance ([decisions](decisions.md)) |
-| Merge, format, `check --full`, `check_full` outcome | automated | `worker finish` |
+| Merge, format and `check --full` in a temporary worktree (after `setup`), moving the base branch, `check_full` outcome (a failure too) | automated | `worker finish` |
 | Agent exit, telemetry harvest, worktree and workspace removal | automated | `worker finish` and `worker close` |
 | Telemetry share to the user store | automated | `[telemetry] share = auto`, run by `worker finish` and `worker close` |
-| Telemetry outcomes `accepted`, `corrections`, `escalated_to` | intentionally manual | They record the coordinator's judgment of the slice |
+| Telemetry outcome `corrections` | automated | `worker send` counts each round; a number the coordinator records replaces the count |
+| Telemetry outcomes `accepted`, `escalated_to` | intentionally manual | They record the coordinator's judgment of the slice |
 | Telemetry for slices the coordinator does itself | intentionally manual | No worker exists to trigger it; a Done edit with no telemetry attempt on record prints the one command, `telemetry coordinator <ID>`, which the coordinator runs (`telemetry suggest` excludes it) |
 | Reachability from a fresh start | intentionally manual | Needs someone to try the work; `lane-human` checks cover what a person must see |
 | Tick criteria and Definition of Done, Final Summary, mark Done | intentionally manual | Done is the coordinator's acceptance; it is one `backlog task edit` command |
@@ -34,7 +35,7 @@ automation. Branch deletion stays opt-in too (`worker close --delete-branch`).
 | Records index and tracker links | automated | `records sync`; `check` runs `records sync --check` |
 | Commit board and records changes after close-out | automated | `worker finish` and `worker close` commit only the board and records adapters' `paths` (default `backlog/`, `docs/records/`); `worker commit` commits later CIR and Done edits |
 | Push to a remote | intentionally manual | Opt-in: `policy.push_after_integrate`; the human pushes by default |
-| Read the CI run after a push | to automate (RV-143) | Run by hand today; only matters when pushing is on |
+| Read the CI run after a push | automated | `worker finish` reads the hosted run with `gh` after its own push; read it by hand after a push you make yourself |
 | Delete the merged branch | intentionally manual | Opt-in: `worker close --delete-branch`, enabled only by the human |
 | Privacy scan, leak check, docs budgets, hotspots, tests, lint | automated | `check` |
 | Human gates | intentionally manual | Judged by a person by definition; `ready` says when one is due |

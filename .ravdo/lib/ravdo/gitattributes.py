@@ -1,6 +1,7 @@
-"""The managed `.gitattributes` block: `merge=union` for the project's changelog (RV-187).
+"""The managed `.gitattributes` block: `merge=union` for the project's changelog (RV-187) and
+`linguist-vendored` for `.ravdo/`, which keeps the framework out of the language statistics.
 
-Parallel slices each append a changelog entry; union keeps both sides when their branches merge.
+Vendored, never `linguist-generated`: that would also fold the diffs of an edited framework file.
 The block is first added at the top of the file: in `.gitattributes` a later line wins, so the
 rules already there, for the changelog too, still decide. A later refresh replaces the block where
 it is. The rest of the file is handled as bytes, so its encoding and line endings stay.
@@ -14,7 +15,8 @@ from . import blocks
 
 FILE = ".gitattributes"
 DEFAULT = "CHANGELOG.md"  # [project] changelog when ravdo.toml leaves it out; "" opts out
-NOTE = "# Parallel slices each add a changelog entry; union keeps both sides when they merge."
+NOTE = "# Keep both sides when branches edit the changelog."
+VENDORED = "# Leave ravdo's own files out of the language statistics.\n/.ravdo/** linguist-vendored"
 BOM = b"\xef\xbb\xbf"
 BEGIN, END = (re.escape(marker.encode()) for marker in blocks.HASH)
 BLOCK = re.compile(rb"^" + BEGIN + rb"\r?$.*?^" + END + rb"\r?(?:\n|\Z)", re.M | re.S)
@@ -43,8 +45,9 @@ def warn(message: str) -> bool:
     return False
 
 
-def apply(root: Path, changelog) -> bool:
-    """Write, refresh or (changelog "") drop the block in root/.gitattributes.
+def apply(root: Path, changelog, vendored: bool) -> bool:
+    """Write, refresh or drop the block in root/.gitattributes: the changelog rule unless
+    changelog is "", the `.ravdo/` line when `vendored`; with neither, no block.
     Returns True when the file changed or went away."""
     wanted = "" if changelog == "" else normalize(changelog)
     if wanted is None:
@@ -54,13 +57,16 @@ def apply(root: Path, changelog) -> bool:
         )
     path = root / FILE
     if path.is_symlink() or (path.exists() and not path.is_file()):
-        return warn(f"{FILE} is not a regular file; the changelog merge rule is not written")
+        return warn(f"{FILE} is not a regular file; ravdo's rules are not written to it")
     old = path.read_bytes() if path.exists() else b""
     bom = BOM if old.startswith(BOM) else b""
     body = old[len(bom) :]
     nl = b"\r\n" if b"\r\n" in body else b"\n"
     found = BLOCK.search(body)
-    if not wanted:
+    rules = [f"{NOTE}\n{pattern(wanted)} merge=union"] if wanted else []
+    if vendored:
+        rules.append(VENDORED)
+    if not rules:
         if not found:
             return False
         rest = body[found.end() :].removeprefix(nl)  # and the blank line added with the block
@@ -69,7 +75,7 @@ def apply(root: Path, changelog) -> bool:
             path.unlink()
             return True
     else:
-        text = blocks.block(blocks.HASH, f"{NOTE}\n{pattern(wanted)} merge=union")
+        text = blocks.block(blocks.HASH, "\n".join(rules))
         new = text.encode("utf-8").replace(b"\n", nl)
         if found:
             body = body[: found.start()] + new + body[found.end() :]

@@ -72,7 +72,8 @@ MAKE_CHECK_GREEN = {
     "coordinator gate every commit and merge on check; it has to test the code that exists.\n",
     "criteria": [
         "ravdo.toml [commands] names the project's format, lint and test commands",
-        "`.ravdo/ravdo check` prints All checks passed. and runs lint and test (none skipped)",
+        "`.ravdo/ravdo check` prints `All checks passed.`, or `Checks passed;` naming only jobs "
+        "the human agreed the project does without",
     ],
 }
 
@@ -119,6 +120,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
         "--changelog",
         metavar="PATH",
         help='changelog that .gitattributes merges with union (default CHANGELOG.md; "": none)',
+    )
+    p.add_argument(
+        "--workflow",
+        metavar="PATH",
+        help="keep the workflow in a separate private repository at PATH (default: off)",
     )
     p.add_argument("-y", "--yes", action="store_true", help="accept every default; never prompt")
     return p.parse_args(argv)
@@ -240,9 +246,10 @@ def restore_tracked(root: Path, before: dict[str, str]) -> list[str]:
     return sorted(changed)
 
 
-def commit(root: Path, paths: list[str], message: str) -> None:
+def commit(root: Path, paths: list[str], message: str, untrack: list[str] | None = None) -> None:
     """Commit `paths` on top of HEAD (or as the first commit) with hooks, through a temp index;
-    then the real index takes the committed version of those paths and keeps everything else."""
+    then the real index takes the committed version of those paths and keeps everything else. The
+    files in `untrack` leave the repository and stay on disk."""
     gitdir = Path(git(root, "rev-parse", "--absolute-git-dir").stdout.strip())
     has_head = git(root, "rev-parse", "-q", "--verify", "HEAD", check=False).returncode == 0
     fd, index = tempfile.mkstemp(prefix="ravdo-install-index-", dir=gitdir)
@@ -263,6 +270,10 @@ def commit(root: Path, paths: list[str], message: str) -> None:
             env=env,
             data=spec,
         )
+        if untrack:
+            gone = "\0".join(untrack)
+            git(root, "update-index", "--force-remove", "-z", "--stdin", env=env, data=gone)
+            spec = "\0".join([*paths, *untrack])
         git(root, "commit", "-q", "-m", message, env=env)
     finally:
         for leftover in (index, index + ".lock"):
@@ -623,12 +634,15 @@ def install(target: Path, args: argparse.Namespace) -> int:
     problem = init.block_problem(target, init.init_block_files(answers.agents))
     if problem:
         raise Refused(problem)
+    dest = workflow_folder(target, is_repo, answers.workflow)
+    pin = pin_install(target if is_repo else None) if dest else None
+    history = is_repo and bool(head_commit(target))
 
     undo = Undo(target, [*init.init_block_files(answers.agents), gitattributes.FILE])
     with termination_raises() as ignore_termination:
         try:
             paths, warnings, kickoff = write_and_commit(
-                target, is_repo, existing, answers, preset, undo
+                target, is_repo, existing, answers, preset, undo, dest, pin
             )
         except BaseException:  # Ctrl-C, SIGTERM and SIGHUP too
             ignore_termination()
@@ -642,6 +656,15 @@ def install(target: Path, args: argparse.Namespace) -> int:
         f"ravdo: installed v{init.version()} in {target} "
         f"({len(paths)} files, commit '{commit_message()}')"
     )
+    if dest:
+        if history:
+            print(f"ravdo: {HISTORY_NOTE}", file=sys.stderr)
+        print(
+            f"ravdo: the workflow is in {dest}, a repository of its own: push it to a private "
+            "remote; `.ravdo/ravdo instructions` prints the project's instructions"
+        )
+        if pin.note:
+            print(f"ravdo: {pin.note}")
     if kickoff:
         print(
             'next: cd there, run `.ravdo/ravdo doctor`, then tell an agent "run the kickoff": '
@@ -659,6 +682,41 @@ def commit_message() -> str:
     return f"Install ravdo v{init.version()}"
 
 
+HISTORY_NOTE = (
+    "warning: Git history keeps the old copies: earlier commits still hold the files that moved "
+    "to the workflow repository. ravdo never rewrites history."
+)
+
+
+def workflow_folder(target: Path, is_repo: bool, value: str) -> Path | None:
+    """The folder --workflow (or the question) names, checked before the first write; None when
+    the option is off."""
+    if not value:
+        return None
+    from . import workflow  # here: workflow.py uses this module's git helpers
+
+    if os.environ.get(config.LINK_ENV):
+        raise Refused(f"unset {config.LINK_ENV} first: it wins over the link init sets")
+    if is_repo and changed_paths(target):
+        raise Refused(f"{target} has uncommitted changes; the workflow option needs a clean tree")
+    dest = workflow.destination(target, value)
+    if (dest / config.CONFIG_NAME).exists():
+        raise Refused(f"{dest} already holds a workflow ({config.CONFIG_NAME})")
+    return dest
+
+
+def pin_install(repo: Path | None):
+    """The pin for this checkout's framework, checked before the first write; `repo` is the target
+    when it is a repository already, whose git config may name a source."""
+    from . import pinned  # here: pinned.py uses this module's Refused
+
+    origin = lock.origin_source(init.REPO)
+    fallback = str(init.REPO) if origin == lock.LOCAL else origin
+    return pinned.plan(
+        repo, init.FRAMEWORK, init.version(), lock.source_commit(init.REPO), fallback
+    )
+
+
 def write_and_commit(
     target: Path,
     is_repo: bool,
@@ -666,9 +724,12 @@ def write_and_commit(
     answers: init_questions.Answers,
     preset: presets.Preset,
     undo: Undo,
+    dest: Path | None = None,
+    pin=None,
 ) -> tuple[list[str], list[str], bool]:
     """Everything the install writes, then its commit. Returns (committed paths, warnings,
-    whether the kickoff task was created)."""
+    whether the kickoff task was created). With `dest` the workflow moves there before any commit,
+    so the code repository's history never holds it, and `pin` stands for the framework."""
     target.mkdir(parents=True, exist_ok=True)
     if not is_repo:
         git(target, "init", "-q")
@@ -709,5 +770,13 @@ def write_and_commit(
 
     undo.created = set(changed_paths(target)) - set(before)
     paths = undo.paths = sorted(set(written) | undo.created)
-    commit(target, paths, commit_message())
+    if dest is None:
+        commit(target, paths, commit_message())
+    else:
+        from . import workflow
+
+        with workflow.undone_on_failure() as journal:
+            workflow.move_out(
+                journal, config.load(target), dest, commit_message(), pin, also=tuple(paths)
+            )
     return paths, warnings, kickoff

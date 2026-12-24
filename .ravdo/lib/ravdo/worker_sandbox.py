@@ -21,7 +21,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import config, cpu_share, worker_state
+from . import config, cpu_share, install, pinned, worker_state, worker_traces
 from .worker_state import Refused, git
 
 FRAMEWORK = Path(__file__).resolve().parents[2]
@@ -55,6 +55,7 @@ TOKENS = (
     "UV_PUBLISH_TOKEN",
 )
 TOKEN_NAME = re.compile(r"TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY", re.I)
+PATTERN = re.compile(r"[*?\[\]{}()!\\\n]")  # what a rule or a sandbox path reads as a pattern
 CREDENTIALS = (  # under the home folder; only those that exist can be denied
     ".ssh",
     ".gnupg",
@@ -84,7 +85,13 @@ CREDENTIALS = (  # under the home folder; only those that exist can be denied
     ".claude.json",  # it can hold API keys, and the backups are copies of it
     ".claude/.credentials.json",
     ".claude/backups",
+    ".okta",
+    ".vault-token",
+    ".terraformrc",
 )
+# All that is shown again of ~/.claude: Claude Code hides more there than is listed above, and what
+# is shown again beats what it hides.
+CLAUDE_SHOWN = ("CLAUDE.md", "plugins", "session-env", "shell-snapshots", "skills")
 # At the top of the shared git directory, and there to stay. A denied path that goes away while the
 # worker runs comes back as an empty placeholder, so MERGE_HEAD and other passing files, and other
 # workers' folders, are not listed (Claude Code itself keeps worktrees/ closed but for our own).
@@ -159,6 +166,7 @@ def extra_writes(cfg: config.Config) -> list[Path]:
         raise Refused("worker.sandbox_write in ravdo.toml must be a list of paths")
     home, main = Path.home().resolve(), worker_state.main_checkout(cfg.root).resolve()
     guarded = [main, home / ".claude", *(home / name for name in CREDENTIALS)]
+    guarded += workflow_folder(cfg)
     out = []
     for text in listed:
         path = Path(text).expanduser()
@@ -170,6 +178,28 @@ def extra_writes(cfg: config.Config) -> list[Path]:
                 raise Refused(f"worker.sandbox_write: {text!r} would open {keep}")
         out.append(path)
     return out
+
+
+def workflow_folder(cfg: config.Config) -> list[Path]:
+    """The separate workflow folder, which a worker reads and never writes; empty without one."""
+    return [cfg.workflow.resolve()] if cfg.linked else []
+
+
+def check_workflow(cfg: config.Config, *inside: Path) -> None:
+    """Refuse a workflow folder that cannot be held on its own: holding one that has the worktree or
+    home in it would close those too."""
+    for flow in workflow_folder(cfg):
+        if PATTERN.search(str(flow)):
+            raise Refused(
+                f"the workflow folder {flow} has a character that a permission rule reads as a "
+                "pattern; rename it"
+            )
+        for path in (worker_state.main_checkout(cfg.root), Path.home(), *inside):
+            if path.resolve().is_relative_to(flow):
+                raise Refused(
+                    f"the workflow folder {flow} holds {path}; it must be a folder of its own, or "
+                    "the sandbox would close both"
+                )
 
 
 def agent_flags(settings: Path) -> list[str]:
@@ -240,6 +270,36 @@ def hidden_files() -> list[Path]:
     return out
 
 
+def shown_in_home(opened: list[Path]) -> list[Path]:
+    """What stays readable when the home folder as a whole is hidden from the shell.
+
+    A mask on one file ends when the host replaces the file; a hidden folder stays hidden, with
+    whatever is put in it later. So each folder above a credential is hidden and only its other
+    entries are shown again. The folders above `opened`, which the worker writes, are taken apart
+    too: showing one of them read-only could cover the writable mount in it.
+    """
+    home = Path.home().resolve()
+    secrets = {home / name for name in CREDENTIALS}
+    secrets |= {path.resolve() for path in secrets}  # a link into a dotfiles folder
+    apart = {up for path in (*secrets, *opened) for up in path.parents if up.is_relative_to(home)}
+    out = []
+    for folder in sorted(apart):
+        with contextlib.suppress(OSError):  # not there, or not readable for the worker either
+            for path in sorted(folder.iterdir()):
+                target = path.resolve()
+                near = {path, target}
+                if near & (secrets | apart | set(opened)) or not (path.is_dir() or path.is_file()):
+                    continue
+                if any(secret in at.parents for at in near for secret in secrets):
+                    continue
+                if path.name.startswith(".claude.json") or PATTERN.search(str(path)):
+                    continue
+                if folder == home / ".claude" and path.name not in CLAUDE_SHOWN:
+                    continue
+                out.append(path)
+    return out
+
+
 def git_denies(common: Path, own: Path) -> list[Path]:
     """What the worker must not write in the shared git directory, which is open by default.
 
@@ -265,14 +325,16 @@ def settings(cfg: config.Config, wt: Path, state: Path, tmp: Path) -> dict:
     if common == own:
         raise Refused(f"{wt} is not a linked worktree")
     (wt / ".claude").mkdir(exist_ok=True)
+    check_workflow(cfg, wt)
+    flow = workflow_folder(cfg)
     writes = extra_writes(cfg)
     if cpu_share.fcntl is not None and os.environ.get(cpu_share.DIR_ENV) != "off":
         writes.append(cpu_share.directory())
     for path in writes:  # a missing folder would stay read-only
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
     reads = hidden_files()
-    held = [*git_denies(common, own), wt / ".git", wt / ".claude", state]
-    odd = [str(p) for p in (wt, *held, *reads, *writes) if re.search(r"[*?\[\]{}()!\\\n]", str(p))]
+    held = [*git_denies(common, own), wt / ".git", wt / ".claude", state, *flow]
+    odd = [str(p) for p in (wt, *held, *reads, *writes) if PATTERN.search(str(p))]
     if odd:
         raise Refused(f"{odd[0]} has a character that a permission rule reads as a pattern")
     shipped = json.loads((FRAMEWORK / "worker" / "claude-settings.json").read_text("utf-8"))
@@ -285,9 +347,13 @@ def settings(cfg: config.Config, wt: Path, state: Path, tmp: Path) -> dict:
         *(r for path in held for r in rule("Edit", path)),
         *(r for path in reads for r in rule("Read", path)),
     ]
+    # The link may be in the coordinator's environment only, which a Herdr pane does not get.
+    link = {config.LINK_ENV: str(flow[0])} if flow else {}
+    if pinned.is_pinned(cfg.root) and os.environ.get(pinned.entry.CACHE_ENV):  # for a new pin
+        link[pinned.entry.CACHE_ENV] = os.environ[pinned.entry.CACHE_ENV]
     return {
         # uv asks its index again once a cached answer is ten minutes old, and there is no network.
-        "env": {"TMPDIR": str(tmp), "UV_OFFLINE": "1"},
+        "env": {"TMPDIR": str(tmp), "UV_OFFLINE": "1", **link},
         "permissions": {
             "defaultMode": "dontAsk",
             "allow": ["Read", "Glob", "Grep", f"Edit(/{wt}/**)"],
@@ -301,7 +367,11 @@ def settings(cfg: config.Config, wt: Path, state: Path, tmp: Path) -> dict:
             "filesystem": {
                 "allowWrite": [str(p) for p in writes],
                 "denyWrite": [str(p) for p in held],
-                "denyRead": [str(p) for p in reads],
+                "denyRead": [str(Path.home().resolve()), *(str(p) for p in reads)],
+                "allowRead": [
+                    str(p)
+                    for p in dict.fromkeys([*shown_in_home([wt, common, tmp, *writes]), *flow])
+                ],
             },
             "network": {"allowedDomains": [], "deniedDomains": ["*"], "strictAllowlist": True},
             "credentials": {
@@ -311,6 +381,20 @@ def settings(cfg: config.Config, wt: Path, state: Path, tmp: Path) -> dict:
     }
 
 
+def project_in(cfg: config.Config, wt: Path) -> Path:
+    """The project in a worktree of its repository, which may hold it in a subfolder."""
+    _, prefix = git(cfg.root, "rev-parse", "--show-prefix")
+    return wt / prefix
+
+
+def unpack(cfg: config.Config, wt: Path) -> None:
+    """Put a pinned framework (pinned.py) in the new worktree while there is a network."""
+    try:
+        pinned.unpack_for_worker(cfg.root, project_in(cfg, wt))
+    except install.Refused as err:
+        raise Refused(str(err)) from None
+
+
 def run_setup(cfg: config.Config, wt: Path) -> None:
     """`[commands].setup` in the worktree, online and unsandboxed: it runs the base branch's code.
 
@@ -318,8 +402,7 @@ def run_setup(cfg: config.Config, wt: Path) -> None:
     """
     if not cfg.get("commands", "setup"):
         return
-    _, prefix = git(cfg.root, "rev-parse", "--show-prefix")
-    project = wt / prefix
+    project = project_in(cfg, wt)
     env = {**os.environ, "RAVDO_ROOT": str(project)}
     env.pop("RAVDO_CONFIG", None)
     argv = [sys.executable, str(FRAMEWORK / "ravdo"), "setup"]
@@ -345,6 +428,7 @@ def prepare(cfg: config.Config, args: list[str]) -> None:
     code, ref = git(wt, "symbolic-ref", "-q", "HEAD")
     if code or ref != f"refs/heads/{branch}":
         raise Refused(f"{wt} is not a new worktree on {branch}")
+    unpack(cfg, wt)  # first: setup may run a script from .ravdo/presets/
     run_setup(cfg, wt)
     code, tip = git(wt, "rev-parse", "HEAD")
     code, text = git(wt, "checkout", "-q", "--detach") if not code else (code, tip)
@@ -354,6 +438,7 @@ def prepare(cfg: config.Config, args: list[str]) -> None:
     tmp = Path(tempfile.mkdtemp(prefix=f"ravdo-{task.lower()}-")).resolve()
     record = {"task": task, "branch": branch, "worktree": str(wt), "tip": tip, "tmp": str(tmp)}
     worker_state.register(cfg.root, record)
+    worker_traces.record_tags(cfg.root, branch)
     text = json.dumps(settings(cfg, wt, state.resolve(), tmp), indent=2) + "\n"
     (state / worker_state.SETTINGS).write_text(text, encoding="utf-8")
 
@@ -369,11 +454,14 @@ def clear_stale(cfg: config.Config, branch: str) -> None:
 
 
 def main(cfg: config.Config, args: list[str]) -> int:
-    if len(args) != 3:
-        print("usage: ravdo worker prepare <ID> <branch> <worktree>", file=sys.stderr)
+    if len(args) not in (1, 3):
+        print("usage: ravdo worker prepare [<ID> <branch>] <worktree>", file=sys.stderr)
         return 2
     try:
-        prepare(cfg, args)
+        if len(args) == 1:  # a worker without this sandbox, in a project with a pinned framework
+            unpack(cfg, Path(args[0]).resolve())
+        else:
+            prepare(cfg, args)
     except (Refused, OSError, ValueError, KeyError) as err:
         print(f"ravdo: worker prepare: {err}", file=sys.stderr)
         return 1

@@ -19,6 +19,7 @@ from . import (
     monitor,
     notifier,
     plugins,
+    preset_tools,
     presets,
     records_store,
     release,
@@ -44,9 +45,12 @@ def main(
     line(sys.version_info >= (3, 11), f"python {sys.version.split()[0]} (needs 3.11+)")
     line(shutil.which("git") is not None, "git")
     line((cfg.root / ".ravdo").exists(), ".ravdo (the framework folder)")
+    if cfg.linked:
+        line(True, f"workflow folder {cfg.workflow} (ravdo.toml, board, records, telemetry)")
     line(bool(cfg.get("project", "name")), f"project name {cfg.get('project', 'name')!r}")
+    probe = preset_tools.Probe(cfg)
     for name, cmd in cfg.get("commands", default={}).items():
-        if cmd and isinstance(cmd, str):
+        if cmd and isinstance(cmd, str) and not probe.report(name, cmd, line):
             exe = doctor_checks.command_tool(cmd)
             if exe:
                 line(shutil.which(exe) is not None, f"commands.{name}: {exe}", required=False)
@@ -269,7 +273,7 @@ def board_lines(cfg: config.Config, line) -> None:
     )
     if backend.name == board_backend.DEFAULT:
         npx = shutil.which("npx")
-        problem = npx_problem(npx, cfg.root) if npx else ""
+        problem = npx_problem(npx, backend.home) if npx else ""
         if problem:
             line(
                 False,

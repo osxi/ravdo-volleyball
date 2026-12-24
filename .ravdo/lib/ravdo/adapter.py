@@ -1,6 +1,6 @@
 """The shared adapter transport (ADR-0007), used by every structured seam (board first).
 
-One process per call: `<exe> <verb> [args]` in the project root, a JSON object on stdin, exactly
+One process per call: `<exe> <verb> [args]` in the adapter's home, a JSON object on stdin, exactly
 one JSON object on stdout, the protocol environment (plugins.protocol_env). Exit 0 is success;
 exit 1 is {"error": "...", "code"?: "..."}. Anything else (a launch failure, another exit code,
 a signal, a timeout, output that is not one JSON object, a missing result field) is a host error
@@ -17,6 +17,7 @@ from . import config, plugins
 
 TIMEOUT = 120  # seconds per call; a seam may pass its own
 CODES = ("invalid-input", "not-found", "conflict", "unsupported-verb", "unavailable")
+STORES = ("board", "records", "telemetry")  # seams whose data is in the workflow root (ADR-0009)
 
 
 class AdapterError(Exception):
@@ -92,6 +93,11 @@ class Adapter:
     def label(self) -> str:
         return f"{self.seam} adapter {self.name}"
 
+    @property
+    def home(self) -> Path:
+        """The adapter's working directory and RAVDO_ROOT; the paths it answers start here."""
+        return self.cfg.workflow if self.seam in STORES else self.cfg.root
+
     def fail(self, verb: str, detail: str, code: str | None = None) -> AdapterError:
         return self.error(f"{self.label}: {verb}: {detail}", self.seam, verb, code)
 
@@ -115,7 +121,7 @@ class Adapter:
         """The raw transport: (0 or 1, the JSON object), or a host error."""
         if not plugins.executable(self.path):
             raise self.fail(verb, f"{self.path} is missing or not executable", "unavailable")
-        with plugins.protocol_env(self.cfg) as env:
+        with plugins.protocol_env(self.cfg, self.home) as env:
             try:
                 proc = subprocess.Popen(
                     [str(self.path), verb, *args],
@@ -125,7 +131,7 @@ class Adapter:
                     text=True,
                     encoding="utf-8",
                     env=env,
-                    cwd=self.cfg.root,
+                    cwd=self.home,
                     start_new_session=True,
                 )
             except OSError as err:

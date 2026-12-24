@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from . import board, board_backend, brief
+from .config import Project
 from .taskshape import roadmap_id
 
 KEYS = ("criterion", "milestone", "labels", "type", "why")
@@ -95,7 +96,7 @@ def problems(
     return out
 
 
-def main(argv: list[str], root: Path) -> int:
+def main(argv: list[str], project: Project) -> int:
     paths = [a for a in argv if not a.startswith("--")]
     if len(paths) != 1 or set(argv) - {paths[0], "--dry-run"}:
         print("usage: ravdo followups <handoff> [--dry-run]", file=sys.stderr)
@@ -116,9 +117,9 @@ def main(argv: list[str], root: Path) -> int:
             return 0
         print(f"ravdo: no follow-up items (bullets) found in {paths[0]}", file=sys.stderr)
         return 1
-    tasks = board.load(root, include_drafts=True)
+    tasks = board.load(project, include_drafts=True)
     used = {roadmap_id(t["title"]) for t in tasks.values()}
-    backend = board_backend.for_root(root)
+    backend = board_backend.for_root(project)
     try:
         types = backend.call("types")["types"] if backend.has("types") else TYPES
         if not isinstance(types, (list, tuple)) or not all(isinstance(t, str) for t in types):
@@ -126,7 +127,7 @@ def main(argv: list[str], root: Path) -> int:
     except board_backend.BackendError as err:
         print(f"ravdo: nothing filed: {err}", file=sys.stderr)
         return 1
-    found = problems(items, board.milestones(root), used, types)
+    found = problems(items, board.milestones(project), used, types)
     source = source_task(text)
     if source is None:
         found.append(f"{paths[0]}: no task id; start the handoff with '# <task-id>: <title>'")

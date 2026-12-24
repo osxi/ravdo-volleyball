@@ -2,7 +2,6 @@
 
 import json
 import os
-import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -72,21 +71,18 @@ def checks(s):
 
 def run(spec: str, cfg: config.Config | None = None) -> list[tuple[str, bool, str]]:
     cfg = cfg or config.Config(Path.cwd(), config.DEFAULTS)
-    selected = store.resolve(
-        config.Config(cfg.root, config.merge(cfg.data, {"telemetry": {"store": spec}}))
-    )
+    selected = store.resolve(cfg.having({"telemetry": {"store": spec}}))
     with (
-        tempfile.TemporaryDirectory(prefix="ravdo-telemetry-conformance-") as tmp,
+        adapter_conformance.two_roots("ravdo-telemetry-conformance-") as (code, root),
         mock.patch.dict(os.environ),
     ):
         os.environ.pop(store.OVERRIDE, None)  # the suite stays in its scratch project
-        root = Path(tmp).resolve()
         # Explicit executable selection exercises the wire path, even for bundled JSONL.
         (root / "ravdo.toml").write_text(
             '[project]\nname = "conformance"\nprefix = "CF"\n[telemetry]\n'
             f"store = {json.dumps(selected.path.as_posix())}\n",
             encoding="utf-8",
         )
-        suite = adapter_conformance.Suite(store.resolve(config.load(root)))
+        suite = adapter_conformance.Suite(store.resolve(config.load(code, root)))
         checks(suite)
         return suite.results

@@ -1,8 +1,6 @@
 """Reusable records profile suite, on the shared adapter harness, in a fresh project."""
 
 import json
-import shutil
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -10,7 +8,7 @@ from . import adapter_conformance, config, records, records_store, recordshape
 
 
 def checks(s):
-    root = s.backend.cfg.root
+    cfg, root = s.backend.cfg, s.backend.home
 
     def empty():
         adapter_conformance.unchanged(s, lambda: s.call("list"))
@@ -82,16 +80,16 @@ def checks(s):
         assert len(s.call("list", "adr")["records"]) == 6
 
     def sync():
-        assert records.sync(root) > 0
-        assert records.sync(root) == 0, "sync must be idempotent"
+        assert records.sync(cfg) > 0
+        assert records.sync(cfg) == 0, "sync must be idempotent"
 
     def validate():
         adapter_conformance.unchanged(s, lambda: s.call("validate"))
         assert s.call("validate")["problems"] == []
-        assert records.validate(root) == []
+        assert records.validate(cfg) == []
 
     def board_view():
-        waiting = records.proposed(root)
+        waiting = records.proposed(cfg)
         assert "ADR-0001" in [r["id"] for r in waiting]
         assert "CDR-0001" in [r["id"] for r in waiting]
         assert len(waiting) == 7, waiting  # six ADRs and one proposed CDR
@@ -148,20 +146,15 @@ def checks(s):
 
 def run(spec: str, cfg: config.Config | None = None) -> list[tuple[str, bool, str]]:
     cfg = cfg or config.Config(Path.cwd(), config.DEFAULTS)
-    target = records_store.resolve(
-        config.Config(cfg.root, config.merge(cfg.data, {"records": {"store": spec}}))
-    )
-    root = Path(tempfile.mkdtemp(prefix="ravdo-records-conformance-")).resolve()
-    try:
-        # Internal callers reload the scratch configuration, so they exercise this same executable.
+    target = records_store.resolve(cfg.having({"records": {"store": spec}}))
+    with adapter_conformance.two_roots("ravdo-records-conformance-") as (code, root):
+        # Internal callers select from the scratch configuration: this same executable.
         (root / "ravdo.toml").write_text(
             '[project]\nname = "conformance"\nprefix = "CF"\n[records]\n'
             f"store = {json.dumps(target.path.as_posix())}\n",
             encoding="utf-8",
         )
-        backend = records_store.Store(config.load(root), target.name, target.path)
+        backend = records_store.Store(config.load(code, root), target.name, target.path)
         suite = adapter_conformance.Suite(backend)
         checks(suite)
         return suite.results
-    finally:
-        shutil.rmtree(root, ignore_errors=True)

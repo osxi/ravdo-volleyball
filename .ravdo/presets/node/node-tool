@@ -12,22 +12,32 @@
 #           "." or there is none and prettier is configured, prettier --check. Another "format"
 #           script is never run (it rewrites files) and not guessed at: a note and exit 0. Checking
 #           for a "format" script installs nothing (npm exec --no); under bun it is skipped too.
-#   licenses  the declared license of every dependency in npm's lockfile, as JSON for the
-#           licensing check (see dependency_licenses.py). pnpm, yarn and bun are not covered: exit 2
+#   licenses  the declared license of every dependency in the lockfile, as JSON for the licensing
+#           check (see dependency_licenses.py). With pnpm, yarn and bun it reads the installed
+#           packages, so run setup first. A lockfile or layout it cannot list in full: exit 2
 # Prettier run by this wrapper leaves out ravdo's files (.ravdo/, backlog/, docs/records/, the
 # charter, AGENTS.md, CLAUDE.md). So does a "format" or "format:check" script that is just prettier
 # --write or --check over ".": the patterns are appended to it. Any other script runs as written.
 # Config files and top-level package.json keys (jest, eslintConfig, prettier) configure tools.
 # JSON parsing uses python3, already required by ravdo; scripts take precedence over configs.
-# A tool the project does not configure is skipped with a note on stderr and exit 0.
+# A tool the project does not configure is skipped with a note on stderr and exit 0. The note starts
+# with "ravdo-skip:", which `ravdo check` reads to name the job on its result line (checks.md).
 # Package manager from the lockfile: pnpm-lock.yaml, yarn.lock, bun.lock or bun.lockb, else npm
 # (whose lockfiles are package-lock.json and npm-shrinkwrap.json). Only setup reads
 # "packageManager".
 # NODE_TOOL_DRY=1 prints the command instead of running it. Extra arguments go to the tool.
+# `resolve <command>` (`ravdo doctor` asks, for test, lint, format and format-check) prints the
+# command line that would run, one argument per line, and runs nothing.
 set -eu
 
 cmd="${1:-}"
 [ "$#" -gt 0 ] && shift
+resolve=""
+if [ "$cmd" = resolve ]; then
+	resolve=1
+	cmd="${1:-}"
+	[ "$#" -eq 0 ] || shift
+fi
 no_install="" # set where a missing tool must fail rather than be fetched
 
 case "$cmd" in
@@ -51,11 +61,7 @@ else
 fi
 
 if [ "$cmd" = licenses ]; then
-	if [ "$pm" != npm ]; then
-		echo "node-tool licenses: $pm lockfiles are not covered, only npm's; remove [commands].licenses from ravdo.toml to check registered files only" >&2
-		exit 2
-	fi
-	exec python3 -B "$(dirname "$0")/dependency_licenses.py"
+	exec python3 -B "$(dirname "$0")/dependency_licenses.py" "$pm"
 fi
 
 has_package_entry() {
@@ -87,6 +93,10 @@ has_file() {
 }
 
 go() {
+	if [ -n "$resolve" ]; then
+		printf '%s\n' "$@"
+		exit 0
+	fi
 	if [ -n "${NODE_TOOL_DRY:-}" ]; then
 		echo "$*"
 		exit 0
@@ -153,7 +163,7 @@ script_project() {
 }
 
 skip() {
-	echo "node-tool: no $cmd configured; $cmd skipped" >&2
+	echo "ravdo-skip: not configured: node-tool: no $cmd configured; $cmd skipped" >&2
 	exit 0
 }
 
@@ -217,7 +227,7 @@ if [ "$cmd" = format-check ]; then
 			no_install=1
 			prettier_project --check "$@"
 		fi
-		echo "node-tool: the format script rewrites files; add a format:check script to have check see format. format-check skipped" >&2
+		echo "ravdo-skip: not configured: node-tool: the format script rewrites files; add a format:check script to have check see format. format-check skipped" >&2
 		exit 0
 	fi
 	if has_prettier; then

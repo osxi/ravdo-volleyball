@@ -22,8 +22,8 @@ When `policy.approval_table` is true, show the human this table and wait for the
 
 For each slice, run `.ravdo/ravdo telemetry suggest --size M --category CORE` with its size
 and roadmap category (optionally `--lane core`). Pre-fill provider, model and effort from
-the first ranked row and copy its evidence into the table. Use `--scope user` to learn from
-shared histories with the same project kind and stack; project scope is the default.
+the first ranked row and copy its whole evidence, failures and unknowns included, into the
+table. Use `--scope user` to learn from shared histories with the same project kind and stack; project scope is the default.
 With no usable history, the evidence says `no history: guideline pick`; review the tier
 against the work before proposing it.
 
@@ -42,6 +42,10 @@ It sorts by first-pass acceptance (accepted with zero recorded corrections), few
 corrections, higher check-full pass rate, lower API-equivalent cost, then lower wall time.
 Missing signals/costs are unknown and sort after known values. Evidence includes sample
 counts and the cohort; small samples are evidence for review, not certainty.
+Only a slice that passed can land, so read the check-full pass rate with the part after it: how many
+counted slices failed a full check first. The cost is the average of the priced slices, with their
+number when some have no price. `models` names the versions behind the row's alias, each with its
+slices: an old version's record may not hold for the new one. Failures and versions do not rank.
 
 Resolve models from `models.tiers`; flag any `models.ask_first` hit and get its own yes. Do not
 spawn before the go, and do not carry one wave's approval to the next. See
@@ -68,7 +72,8 @@ On READY, read the handoff, the diff and the acceptance criteria; run `.ravdo/ra
 yourself. If something is wrong, send the findings to the same worker with the exact failure.
 The worker removes the old marker, adds a `Review fixes` section, re-checks, recommits and
 restores one final marker; restart the monitor with the new commit count and `Review fixes`.
-Count each round for the `corrections` telemetry signal. Two failed rounds on one point:
+`worker send` counts each round in the `corrections` telemetry signal; a number you record replaces
+its count. Two failed rounds on one point:
 take the fix yourself or escalate the tier, and record it as `escalated_to`.
 
 When the slice is sound, integrate it one at a time following [integration.md](integration.md).

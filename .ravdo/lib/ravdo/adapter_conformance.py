@@ -2,10 +2,13 @@
 
 A seam's suite runs `first` before its profile checks and `last` after them, against its adapter
 in a fresh scratch project, through the same host path as normal use (adapter.Adapter). `run`
-does that with no profile checks, for a seam that has none yet.
+does that with no profile checks, for a seam that has none yet. A store's suite runs in
+`two_roots`: a separate workflow root (ADR-0009), and a code root it must leave alone.
 """
 
+import contextlib
 import hashlib
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -37,6 +40,22 @@ class Suite:
         raise AssertionError(f"{verb} {' '.join(args)} succeeded but must fail")
 
 
+@contextlib.contextmanager
+def two_roots(prefix: str):
+    """An empty scratch (code root, workflow root). A link in the environment is hidden meanwhile,
+    or an adapter that calls ravdo itself would write to the caller's real workflow."""
+    link = os.environ.pop(config.LINK_ENV, None)
+    root = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
+    try:
+        for name in ("code", "workflow"):
+            (root / name).mkdir()
+        yield root / "code", root / "workflow"
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+        if link is not None:
+            os.environ[config.LINK_ENV] = link
+
+
 def tree(root: Path) -> dict[str, str]:
     """Every file under `root` and a hash of its content, to prove a call changed nothing."""
     return {
@@ -47,7 +66,7 @@ def tree(root: Path) -> dict[str, str]:
 
 
 def unchanged(s: Suite, action) -> None:
-    root = s.backend.cfg.root
+    root = s.backend.home
     before = tree(root)
     action()
     after = tree(root)
@@ -92,8 +111,14 @@ def last(s: Suite) -> None:
 
         unchanged(s, refuse)
 
+    def code_untouched():
+        found = sorted(p.name for p in s.backend.cfg.root.iterdir())
+        assert not found, f"wrote {', '.join(found)} in RAVDO_CODE_ROOT; data goes in RAVDO_ROOT"
+
     s.check("capabilities change nothing", read_only)
     s.check("unknown verb", unknown_verb)
+    if s.backend.cfg.linked:  # last: every write is done
+        s.check("the code root is left alone", code_untouched)
 
 
 def show(results) -> None:

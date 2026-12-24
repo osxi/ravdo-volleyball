@@ -26,6 +26,7 @@ READ_LINES = 30
 # rest would tie its session to the coordinator's. Sign-in and provider variables stay.
 NOT_INHERITED = {
     "RAVDO_ROOT",
+    "RAVDO_CODE_ROOT",
     "RAVDO_CONFIG",
     "RAVDO_PROTOCOL",
     "CLAUDECODE",

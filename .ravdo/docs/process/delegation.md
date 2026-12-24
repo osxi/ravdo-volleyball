@@ -11,7 +11,8 @@ Delegate a task when it is self-contained: clear acceptance criteria, files that
 other running workers, and a check that can prove it. Do it yourself when it is a few lines, needs a
 judgment call from the human, or touches a hotspot another worker is editing. Record a slice you
 did yourself with `.ravdo/ravdo telemetry coordinator <ID>`; `telemetry suggest` ignores it. Never
-run more workers at once than `policy.max_workers`.
+run more workers at once than `policy.max_workers`; `worker launch` enforces it
+([worker limits](#worker-limits)).
 
 **Hotspot rule**: never two workers on one hotspot. The list comes from `hotspots.files`; before
 spawning, check that no two tasks touch the same listed file. If they do, run them one after the
@@ -70,11 +71,12 @@ the `.ravdo/` copy, the agents' settings and rules files, test files). The gate:
 
 When `policy.approval_table` is true, show the human a table before spawning and wait for a go:
 
-| Task | Provider | Tier | Model | Effort | Ask-first hit? | Open questions |
-| ---- | -------- | ---- | ----- | ------ | -------------- | -------------- |
+| Task | Provider | Tier | Model | Effort | Evidence | Ask-first hit? | Open questions |
+| ---- | -------- | ---- | ----- | ------ | -------- | -------------- | -------------- |
 
-One row per worker, models resolved from `models.tiers`. Fill Open questions from `ready`
-(it lists each unanswered one under its task), or write `none`. Record the provider, model and effort in
+One row per worker, models resolved from `models.tiers`. Evidence is the whole text that
+`telemetry suggest` gives for the row, failures and unknowns included ([wave](wave.md#2-approve)).
+Fill Open questions from `ready` (it lists each unanswered one under its task), or write `none`. Record the provider, model and effort in
 the task notes when you claim it, and again in any CIR. Skip the table only when the config turns it
 off.
 
@@ -102,9 +104,10 @@ weigh waits for the next up-front confirmation.
 ## Codex workers
 
 - Always pass an explicit model and effort; never rely on the tool's defaults.
-- At most `policy.max_codex` Codex workers run at a time, and at most `policy.codex_starts_per_hour`
-  (default 2) start per hour; `worker launch` refuses a Codex start over it and says when the next
-  slot opens (`0` disables the cap). Instead, launch a worker of another provider the project allows, or wait for the slot.
+- At most `policy.max_codex` Codex workers run at a time ([worker limits](#worker-limits)), and at
+  most `policy.codex_starts_per_hour` (default 2) start per hour; `worker launch` refuses a Codex
+  start over either. For the hourly cap it says when the next slot opens (`0` disables that cap).
+  Instead, launch a worker of another provider the project allows, or wait for the slot.
 - The git directory is read-only in a Codex sandbox: a worker cannot commit, rebase, merge or
   amend. The coordinator commits, rebases or merges a Codex branch itself (a stale branch is
   refreshed with `.ravdo/ravdo worker refresh <ID>` once the worker is idle: it refuses a busy
@@ -136,17 +139,17 @@ weigh waits for the next up-front confirmation.
 - Codex does not read the other tool-specific agent file. Restate the essentials in the first
   message, including that `git status` and `git diff` are allowed and that it does not commit.
 - A command with an environment-variable prefix may miss the rules file and ask for approval;
-  the approval policy below strips the prefix and answers it, so approve it once or let it.
+  the approval policy below escalates it, so approve it once.
 
 ### Answering approval prompts
 
 A worker parked on a tool approval prompt (BLOCKED) is the coordinator's to answer; the human is not
 sent to the pane. `.ravdo/ravdo worker approve <agent>` reads the prompt (each provider's shape),
-prints the command and reason, and applies `[worker.approvals]`: allowed local commands (`.ravdo/ravdo`
-also after a trusted env prefix, `git add|commit|status|diff`, read-only tools) are answered yes once;
+prints the command and reason, and applies `[worker.approvals]` to one simple command: allowed local
+commands (`.ravdo/ravdo`, `git add|commit|status|diff`, read-only tools) are answered yes once;
 denied ones (push, remote, fetch, pull, clone, `gh`, network installs, paths outside the worktree,
-destructive deletes) are refused with guidance for the worker; everything else, including
-`.ravdo/ravdo changelog accept`, prints the exact
+destructive deletes) are refused with guidance for the worker; everything else, including any chain,
+pipe, redirect or variable and `.ravdo/ravdo changelog accept`, prints the exact
 question and exits 3: relay it to the human. A folder-trust prompt is never answered, and a prompt
 with no parsed command is never answered yes (only `--deny`, or the pane itself). Nothing is
 answered "always" unless the config says `always = true` and you pass `--always`. The BLOCKED line
@@ -193,6 +196,17 @@ has the sandbox flags. Details: [worker sandbox](worker-sandbox.md).
 A startup update prompt (Codex) is named as such, not as folder trust. Launch sends no keys and
 leaves the pane open: the human chooses there.
 
+### Worker limits
+
+`worker launch` refuses, before it creates anything, when `policy.max_workers` workers already hold
+a slot, or for a Codex launch when `policy.max_codex` Codex workers do, and names them. `0` allows
+none. A worker is a linked worktree on a `feat/<prefix>-N-*` branch. It holds its slot while its
+agent is working or blocked, or idle without a handoff that ends in HANDOFF COMPLETE. An agent that
+ended or crashed, a finished handoff under a waiting agent, or a removed worktree (`worker finish`,
+`worker close`) frees the slot. When nothing can tell whether the agent runs (the monitor's probe
+fails, or a custom launcher has no `[worker] monitor`), the worker holds its slot and the refusal
+prints the commands that free it. `worker resume` is not refused.
+
 ### Resuming a launch that did not start
 
 Once the prompt is answered and the agent waits for input in the retained worktree, run from the
@@ -216,7 +230,8 @@ agent: resume starts a new process there. The launcher must list the `resume` ve
   its log with the time since the last output.
 - `.ravdo/ravdo worker send <ID> "<findings>"` gives a correction to the same session and prints the
   `worker watch` line for the round, with the current commit count and `Review fixes`. A headless
-  worker takes a message only when its turn has ended, and refuses while it works.
+  worker takes a message only when its turn has ended, and refuses while it works. After a complete
+  handoff it counts one correction round ([outcomes](telemetry-store.md#outcomes)).
 
 After a usage limit, `worker send <ID> "continue from where you left off"` goes on in the same
 session on the same model.
@@ -231,6 +246,8 @@ why on stderr and prints a `claim on <base>:` line; run that line on the main br
 rather than typing the assignee by hand. The assignee is
 `@<prefix><N>` (`@rv124` for RV-124), or `@<AGENT_NAME>` when `AGENT_NAME` is set. Launch and `worker finish` derive the name the same way, and
 the watch line launch prints already carries it, so a copied claim line matches the worker.
+With a separate workflow repository the claim is a commit there, on its default branch
+([integration](integration.md#separate-workflow-repository)).
 
 A claim whose assignee does not match the launched worker name is **not flagged** by ravdo. Why:
 the assignee is free text that `backlog task edit -a` writes to the board, and no ravdo command reads
@@ -286,13 +303,16 @@ headless launcher runs each worker as a background process, with the same worktr
 Details: [headless launcher](worker-launchers.md#the-headless-launcher).
 
 A worker you start by hand in its own `git worktree` works too: paste the rendered contract and
-integrate from the main checkout. Nothing sandboxes it, and `policy.max_workers` still applies.
+integrate from the main checkout. Nothing sandboxes it, and `policy.max_workers` still applies;
+launch counts it only on a `feat/<prefix>-N-*` branch with an agent the monitor finds as
+`<prefix><N>`.
 
 ## Integration
 
 Contracts between workers (shared interfaces, file ownership) are written into the tasks before
-spawning, not negotiated afterwards. Merge one worker at a time, run the full check after each, and
-fix conflicts in the coordinator, not in the workers' branches.
+spawning, not negotiated afterwards. Merge one worker at a time, run the full check on each merge
+before the base branch moves, and fix conflicts as the coordinator in the
+[temporary worktree](integration.md#the-temporary-worktree), not in the workers' branches.
 
 **Changelog acceptance record.** `.ravdo/ravdo worker finish <ID>` stops before merging when the
 branch changes `.ravdo-changelog.json` since its merge base with the main checkout's HEAD; a change
@@ -316,6 +336,8 @@ Cautions:
 
 Keep durable state in the repo, not in your head or the chat: board notes, CIRs, handoffs, docs,
 telemetry. A fresh coordinator should be able to resume from them: `.ravdo/ravdo resume` prints
+the close-out steps still owed, each with the command that settles it (a launched worker whose task
+is not claimed, a complete handoff not merged, a merged task not Done, follow-ups not filed), then
 in-progress tasks with their latest note, handoffs and whether each is complete, the last commits,
 worktrees, the last check result and due gates in at most 40 lines (`--json` for plugins, `--write`
 to save `reports/resume.md`).
@@ -323,3 +345,23 @@ to save `reports/resume.md`).
 - Read logs with targeted `sed -n` ranges or `grep`, not whole files.
 - Put slice facts in the task once; do not repeat them in every message.
 - Prefer one batched shell call over many small ones.
+
+## Known limitations
+
+- `resume` reads the board of the checkout it runs in. Run it in the main checkout: in a worktree,
+  a claim or Done committed later is missing, so a step can be listed that is already settled.
+- `resume` does not look at whether an agent runs, so a launch whose agent never started is listed as
+  an unclaimed worker too. Use `worker resume` for it, not the claim: it refuses a claimed task.
+- `resume` takes Done as the end of close-out, so follow-ups left unfiled in the handoff of a Done
+  task are not listed. File or dismiss them before marking the task Done.
+- `resume` finds complete handoffs to merge only in worktrees that still exist on this machine:
+  `reports/` is ignored by git and does not travel. A merge whose subject names no task is found
+  only through telemetry or the task's `Shipped in code commit` note.
+- A follow-up filed by hand under another title and without `Follow-up from <task>` in its
+  description is still listed, until the handoff's task is Done.
+- [Worker limits](#worker-limits): launches started at the same moment can all pass, because a
+  worker is counted once its agent runs. Launch one after another.
+- `worker resume` and `worker send` start or continue an agent without checking the limits.
+- A worker launched with `--allow-repo-mismatch` into another repository is not counted.
+- A worker launched by ravdo 0.4.0 or older under `AGENT_NAME` through Herdr is looked up as
+  `<prefix><N>`, so it is not counted.

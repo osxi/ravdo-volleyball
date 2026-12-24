@@ -1,4 +1,6 @@
 # ravdo:begin
-# Parallel slices each add a changelog entry; union keeps both sides when they merge.
+# Keep both sides when branches edit the changelog.
 /CHANGELOG.md merge=union
+# Leave ravdo's own files out of the language statistics.
+/.ravdo/** linguist-vendored
 # ravdo:end

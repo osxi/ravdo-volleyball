@@ -87,7 +87,7 @@ DEFAULTS: dict = {
     },
     "telemetry": {
         "share": "ask",
-        "base_branch": "main",
+        "base_branch": "",  # empty: [policy] base_branch, else the detected default branch
         "subsystems": {},  # name -> list of repo path prefixes
         # Optional: branch_regex (named group n), merge_subject / done_subject ({id} placeholder),
         # fix_subject (a post-merge fix commit that also names the task).
@@ -139,9 +139,22 @@ def merge(base: dict, over: dict) -> dict:
 
 
 class Config:
-    def __init__(self, root: Path, data: dict):
+    """The resolved settings and the project's two folders (ADR-0009): `root` is the code checkout,
+    `workflow` holds ravdo.toml, the board, records, telemetry and project plugins. They are the
+    same folder unless the project is linked to a separate workflow repository."""
+
+    def __init__(self, root: Path, data: dict, workflow: Path | None = None):
         self.root = root
+        self.workflow = workflow or root
         self.data = data
+
+    @property
+    def linked(self) -> bool:
+        return self.workflow != self.root
+
+    def having(self, over: dict) -> "Config":
+        """A copy for the same two folders with `over` laid on the settings."""
+        return Config(self.root, merge(self.data, over), self.workflow)
 
     def get(self, *path, default=None):
         node = self.data
@@ -162,6 +175,9 @@ class Config:
     @property
     def cli(self) -> str:
         return ".ravdo/ravdo"
+
+
+Project = Path | Config  # what the store callers take; config.of() gives the Config
 
 
 def _jsonable(value):
@@ -186,11 +202,116 @@ def find_root(start: Path | None = None) -> Path | None:
     return None
 
 
-def load(root: Path) -> Config:
-    path = root / CONFIG_NAME
+def load(root: Path, workflow: Path | None = None) -> Config:
+    """The settings in `workflow` (default `root`). Never looks for a link: locate() does."""
+    path = (workflow or root) / CONFIG_NAME
     if not path.is_file():
         raise FileNotFoundError(f"{path} not found (is ravdo installed here?)")
     import tomllib  # here: bundled plugins get their config as JSON and start faster without it
 
     with path.open("rb") as fh:
-        return Config(root, merge(DEFAULTS, tomllib.load(fh)))
+        return Config(root, merge(DEFAULTS, tomllib.load(fh)), workflow)
+
+
+def of(project: Project) -> Config:
+    """A Config as it is; a folder's own settings, or the defaults when it has no ravdo.toml.
+
+    A folder stands for both roots, so code that has a Config passes it on, not its root.
+    """
+    if isinstance(project, Config):
+        return project
+    has_config = (project / CONFIG_NAME).is_file()
+    return load(project) if has_config else Config(project, DEFAULTS)
+
+
+# --- the link to a separate workflow repository (ADR-0009 point 3) ---
+
+LINK_KEY, LINK_ENV = "ravdo.workflow", "RAVDO_WORKFLOW"
+SET_LINK = f"`git config {LINK_KEY} <absolute path>` (in CI, set {LINK_ENV})"
+
+
+class LinkError(Exception):
+    """The project is linked to a workflow folder that cannot be used."""
+
+
+def workflow_link(where: Path) -> Path | None:
+    """The workflow folder the project at `where` is linked to, or None without a link.
+
+    $RAVDO_WORKFLOW wins over `ravdo.workflow` in the repository's local git config, which every
+    worktree shares. A global git setting is not read: it would link every project.
+    """
+    value, source = os.environ.get(LINK_ENV, ""), LINK_ENV
+    if not value:
+        source = f"git config {LINK_KEY}"
+        try:
+            done = subprocess.run(
+                ["git", "-C", str(where), "config", "--local", "--get", LINK_KEY],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except OSError:  # no git, so no link
+            return None
+        if done.returncode:  # not set, or not a repository
+            return None
+        value = done.stdout.removesuffix("\n")
+    path = os.path.expanduser(value)  # os.path: these answer for any text, pathlib's may raise
+    if not value:
+        problem = "is empty"
+    elif not os.path.isabs(path):  # it would mean another folder in each worktree
+        problem = "is not an absolute path"
+    elif not os.path.exists(path):
+        problem = "does not exist"
+    elif not os.path.isdir(path):
+        problem = "is not a folder"
+    elif not os.path.isfile(os.path.join(path, CONFIG_NAME)):
+        problem = f"has no {CONFIG_NAME}"
+    else:
+        return Path(path).resolve()
+    raise LinkError(
+        f"the workflow folder {value!r} ({source}) {problem}; clone the project's workflow "
+        f"repository and set its path with {SET_LINK}"
+    )
+
+
+def code_root(start: Path) -> Path | None:
+    """The nearest folder at or above `start`, in its repository, with an installed ravdo."""
+    for candidate in (start, *start.parents):
+        if (candidate / ".ravdo" / "ravdo").is_file():
+            return candidate
+        if (candidate / ".git").exists():
+            break
+    return None
+
+
+def _links_to(code: Path, workflow: Path) -> bool:
+    try:
+        return workflow_link(code) == workflow
+    except LinkError:
+        return False
+
+
+def locate(start: Path | None = None) -> tuple[Path, Path] | None:
+    """(code root, workflow root) of the project at or above `start`, or None outside one.
+
+    A link counts even when the code checkout has a ravdo.toml of its own; one that cannot be used
+    raises LinkError. $RAVDO_ROOT names the code root, except in a call from a store adapter, whose
+    RAVDO_ROOT is the workflow root: there $RAVDO_CODE_ROOT does.
+    """
+    if os.environ.get("RAVDO_ROOT"):
+        root = Path(os.environ["RAVDO_ROOT"]).resolve()
+        code = os.environ.get("RAVDO_CODE_ROOT")
+        # Checked, not trusted: a RAVDO_ROOT set on purpose may meet an inherited code root.
+        if code and Path(code).resolve() != root and _links_to(Path(code).resolve(), root):
+            return Path(code).resolve(), root
+        return root, workflow_link(root) or root
+    here = (start or Path.cwd()).resolve()
+    workflow = workflow_link(here)
+    root = code_root(here) if workflow else find_root(here)
+    return (root, workflow or root) if root else None
+
+
+def from_protocol(data: dict) -> Config:
+    """The Config of a store adapter's executable, from the environment ravdo gives it."""
+    root = Path(os.environ["RAVDO_ROOT"])
+    return Config(Path(os.environ.get("RAVDO_CODE_ROOT") or root), data, root)

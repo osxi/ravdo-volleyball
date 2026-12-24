@@ -48,6 +48,7 @@ class Answers:
     license_check: bool = False
     allowlist: list[str] = field(default_factory=lambda: list(ALLOWLIST))
     changelog: str | None = None  # None: no flag, so ravdo.toml leaves the key out
+    workflow: str = ""  # the separate workflow repository's folder; "": off (ADR-0009)
 
 
 def detect_stack(root: Path) -> tuple[str, list[str]]:
@@ -195,4 +196,11 @@ def collect(target: Path, args, backends: list[str], exists=lambda name: False) 
         ),
         backend=answer(args.board_backend, "Board backend", board_backend.DEFAULT, backend),
         changelog=None if args.changelog is None else _changelog(args.changelog),
+        workflow=answer(
+            args.workflow,
+            "Separate private repository for the workflow",
+            "",
+            str,
+            " (folder path; empty: off)",
+        ),
     )

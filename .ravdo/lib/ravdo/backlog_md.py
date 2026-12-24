@@ -235,11 +235,11 @@ def passthrough(cfg: config.Config, extra: list[str], stdin=None) -> int:
         return 1
 
     def run() -> int:
-        return subprocess.call([*command, *extra], cwd=cfg.root, stdin=stdin)
+        return subprocess.call([*command, *extra], cwd=cfg.workflow, stdin=stdin)
 
     if extra[:2] == ["task", "create"] and not any(f in extra[2:] for f in ("-h", "--help")):
         extra = [*extra[:2], *task_fields.create_args(extra[2:])]
-        return create(extra[2:], cfg.root, run)
+        return create(extra[2:], cfg.workflow, run)
     result = run()
     statuses = task_fields.values(extra[2:], "-s", "--status")
     if (
@@ -249,7 +249,7 @@ def passthrough(cfg: config.Config, extra: list[str], stdin=None) -> int:
         and statuses[-1].lower() == "done"
     ):
         for task_id in task_fields.values(extra[2:], ""):
-            task = _get(cfg.root, task_id)
+            task = _get(cfg.workflow, task_id)
             task_fields.warn_done(task)
             _remind_telemetry(cfg, task["id"])
     return result
@@ -260,7 +260,7 @@ def _cli_run(cfg: config.Config, args: list[str]) -> str:
     if command is None:
         raise Failure("npx (Node.js) is required for the backlog CLI")
     done = subprocess.run(
-        [*command, *args], cwd=cfg.root, capture_output=True, text=True, check=False
+        [*command, *args], cwd=cfg.workflow, capture_output=True, text=True, check=False
     )
     if done.returncode:
         raise Failure(
@@ -305,11 +305,11 @@ def create_task(cfg: config.Config, payload: dict) -> dict:
     args += [x for flag, value in pairs if value for x in (flag, value)]
     args += [x for c in payload.get("criteria", []) for x in ("--ac", c)]
     try:
-        with reserve(cfg.root, rid):
+        with reserve(cfg.workflow, rid):
             _cli_run(cfg, args)
     except TimeoutError as error:
         raise Failure(str(error)) from None
-    made = [t for t in load(cfg.root).values() if roadmap_id(t["title"]) == rid]
+    made = [t for t in load(cfg.workflow).values() if roadmap_id(t["title"]) == rid]
     if not made:
         raise Failure(f"backlog task create reported success but no task has {rid}")
     return made[0]
@@ -318,9 +318,9 @@ def create_task(cfg: config.Config, payload: dict) -> dict:
 def update_status(cfg: config.Config, task_id: str, status: str) -> dict:
     if status not in STATUSES:
         raise Failure(f"unknown status {status!r}; use one of {', '.join(STATUSES)}")
-    task = _get(cfg.root, task_id)
+    task = _get(cfg.workflow, task_id)
     _cli_run(cfg, ["task", "edit", task["id"], "-s", status])
-    updated = _get(cfg.root, task_id)
+    updated = _get(cfg.workflow, task_id)
     if status == "Done":
         task_fields.warn_done(updated)
         _remind_telemetry(cfg, updated["id"])
@@ -419,7 +419,7 @@ def handle(
     cfg: config.Config, verb: str, args: list[str], payload: dict | None
 ) -> tuple[int, dict]:
     """One verb: (0, result) or (1, {"error": message})."""
-    root, payload = cfg.root, payload or {}
+    root, payload = cfg.workflow, payload or {}
     try:
         if verb == "capabilities":
             return 0, {
@@ -464,16 +464,16 @@ def handle(
 
 def protocol_main(argv: list[str]) -> int:
     """The executable form: `ravdo-board-backlog-md <verb> [args]`, JSON on stdin and stdout."""
-    root = Path(os.environ.get("RAVDO_ROOT") or config.find_root() or Path.cwd())
-    if os.environ.get("RAVDO_CONFIG"):
+    if os.environ.get("RAVDO_ROOT") and os.environ.get("RAVDO_CONFIG"):
         with open(os.environ["RAVDO_CONFIG"], encoding="utf-8") as fh:
-            cfg = config.Config(root, json.load(fh))
-    else:
-        cfg = (
-            config.load(root)
-            if (root / config.CONFIG_NAME).is_file()
-            else config.Config(root, config.DEFAULTS)
-        )
+            cfg = config.from_protocol(json.load(fh))
+    else:  # started by hand, not by ravdo
+        try:
+            code, root = config.locate() or (Path.cwd(), Path.cwd())
+        except config.LinkError as error:
+            print(json.dumps({"error": str(error), "code": "unavailable"}))
+            return 1
+        cfg = config.Config(code, config.of(root).data, root)
     verb, args = (argv[0], argv[1:]) if argv else ("", [])
     if verb == "cli":
         return passthrough(cfg, args)

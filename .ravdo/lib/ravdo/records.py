@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from . import adapter, brief, records_store, records_views, recordshape
+from .config import Project, of
 
 
 def index_path(cfg) -> str | None:
@@ -12,26 +13,26 @@ def index_path(cfg) -> str | None:
     return records_store.resolve(cfg).capabilities().get("index")
 
 
-def proposed(root: Path) -> list[dict]:
+def proposed(project: Project) -> list[dict]:
     return [
         {
             "id": recordshape.label(rec),
             "title": rec["title"],
             **({"path": rec["path"]} if "path" in rec else {}),
         }
-        for rec in records_store.for_root(root).call("list")["records"]
+        for rec in records_store.for_root(project).call("list")["records"]
         if rec["kind"] != "cir" and rec["status"] == "proposed"
     ]
 
 
-def validate(root: Path) -> list[str]:
-    store = records_store.for_root(root)
+def validate(project: Project) -> list[str]:
+    store = records_store.for_root(project)
     problems = store.call("validate")["problems"]
     return problems or records_views.project(store, check=True)["problems"]
 
 
-def synchronize(root: Path, cfg=None) -> dict:
-    store = records_store.resolve(cfg) if cfg else records_store.for_root(root)
+def synchronize(project: Project) -> dict:
+    store = records_store.for_root(project)
     result = store.call("sync")
     return {
         **result,
@@ -39,14 +40,14 @@ def synchronize(root: Path, cfg=None) -> dict:
     }
 
 
-def sync(root: Path) -> int:
-    return synchronize(root)["changes"]
+def sync(project: Project) -> int:
+    return synchronize(project)["changes"]
 
 
 def new(
     kind: str,
     title: str,
-    root: Path,
+    project: Project,
     today: str | None = None,
     prefix: str = "AB",
     body: str | None = None,
@@ -59,9 +60,10 @@ def new(
         payload["cir_draft"] = cir_draft
     if today is not None:
         payload["date"] = today
-    rec = records_store.for_root(root).call("create", payload=payload)["record"]
-    sync(root)
-    return root / rec["path"] if "path" in rec else recordshape.label(rec)
+    store = records_store.for_root(project)
+    rec = store.call("create", payload=payload)["record"]
+    sync(project)
+    return store.home / rec["path"] if "path" in rec else recordshape.label(rec)
 
 
 def handoff_draft(path: str) -> str:
@@ -83,7 +85,8 @@ def handoff_draft(path: str) -> str:
     return f"\n{reason}{draft}\n"
 
 
-def main(argv: list[str], root: Path, prefix: str = "AB") -> int:
+def main(argv: list[str], project: Project, prefix: str = "AB") -> int:
+    cfg = of(project)
     try:
         if argv == ["template", "spike"]:
             template = Path(__file__).resolve().parents[2] / "templates" / "spike.md"
@@ -92,14 +95,13 @@ def main(argv: list[str], root: Path, prefix: str = "AB") -> int:
         if argv[:1] == ["conformance"]:
             from . import board_conformance, records_conformance
 
-            cfg = records_store.for_root(root).cfg
             spec = argv[1] if len(argv) > 1 else cfg.get("records", "store")
             return board_conformance.report(records_conformance.run(spec, cfg))
         if argv in (["sync"], ["sync", "--check"]):
-            print(f"records: {sync(root)} link change(s)")
-            return main(["check"], root, prefix) if "--check" in argv else 0
+            print(f"records: {sync(cfg)} link change(s)")
+            return main(["check"], cfg, prefix) if "--check" in argv else 0
         if argv == ["check"]:
-            problems = validate(root)
+            problems = validate(cfg)
             for problem in problems:
                 print("records:", problem)
             print("records: clean" if not problems else f"records: {len(problems)} problem(s)")
@@ -113,8 +115,8 @@ def main(argv: list[str], root: Path, prefix: str = "AB") -> int:
                     return 2
                 body = handoff_draft(words[at + 1])
                 words = words[:at] + words[at + 2 :]
-            made = new(argv[1], " ".join(words), root, prefix=prefix, cir_draft=body)
-            print(made.relative_to(root) if isinstance(made, Path) else made)
+            made = new(argv[1], " ".join(words), cfg, prefix=prefix, cir_draft=body)
+            print(made.relative_to(cfg.workflow) if isinstance(made, Path) else made)
             return 0
         print(
             "usage: ravdo records sync [--check] | check | new <adr|cdr|cir> <title...> "

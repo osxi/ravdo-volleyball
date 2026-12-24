@@ -2,8 +2,10 @@
 
 Reading tier: coordinator.
 
-Integrate one slice at a time from the main checkout, after [wave](wave.md) review. Never fix
-conflicts inside a worker's branch.
+Integrate one slice at a time from the main checkout, after [wave](wave.md) review. The base branch
+moves only to a commit that passed the full check, so the merge and the check happen in a
+[temporary worktree](#the-temporary-worktree), never in the main checkout. `worker finish` does steps
+3 to 6 and 11 to 13. Never fix conflicts inside a worker's branch.
 
 ## Order
 
@@ -11,18 +13,24 @@ conflicts inside a worker's branch.
 2. Review the handoff, including [decision candidates](#decision-review). A review edge case
    becomes a line under `## Known limitations` in the owning doc (add the section if missing),
    not a task. File a task only for real user impact or the security boundary.
-3. `git merge --no-ff feat/<branch>`.
+3. Merge in a temporary worktree: `git worktree add --detach <folder> <base branch>`, and there
+   `git merge --no-ff feat/<branch>` (with a separate workflow repository, the command
+   [below](#separate-workflow-repository)).
 4. Before anything else run `git diff --name-only --diff-filter=U`; a conflict marker was once
-   committed. Backlog-only conflicts keep main's side; resolve code conflicts in the
-   coordinator and `git grep -n '^<<<<<<<\|^>>>>>>>'` before continuing.
-5. `.ravdo/ravdo format`, then `.ravdo/ravdo check --full`. Read the result line; never chain
-   `check | tail && git commit`.
+   committed. Backlog-only conflicts keep main's side; resolve code conflicts there, as the
+   coordinator, and `git grep -n '^<<<<<<<\|^>>>>>>>'` before continuing.
+5. Still there: copy in the ignored files a check needs, then `.ravdo/ravdo setup`,
+   `.ravdo/ravdo format` (commit what it changes) and `.ravdo/ravdo check --full`. Read the result
+   line; never chain `check | tail && git commit`. Only when it passed, in the main checkout:
+   `git merge --ff-only <the commit you checked>`. After a failure, remove the worktree: the base
+   branch never moved.
 6. Record outcomes: `.ravdo/ravdo telemetry outcome <ID> <signal> <value>` for `check_full`,
-   `corrections` (a count), `accepted` (true or false; first-pass means accepted with
-   `corrections` 0), `escalated_to`
+   `corrections` (only when the count of `worker send` rounds is wrong),
+   `accepted` (true or false; first-pass means accepted with `corrections` 0), `escalated_to`
    (when you escalated), `regression` (if a later slice finds one), `handoff_complete` and
-   `human_intervention` (true or false); add `--jobs a,b` to a `check_full false`. Harvest
-   derives `merged`, post-merge fixes and the merge's shape from git and keeps yours. A slice
+   `human_intervention` (true or false); add `--jobs a,b` to a `check_full false`, and record each
+   full check that failed in a merge by hand, not only the pass that followed (`worker finish`
+   records its own). Harvest derives `merged`, post-merge fixes and the merge's shape from git and keeps yours. A slice
    you did yourself has no worker to harvest: run `.ravdo/ravdo telemetry coordinator <ID>`
    instead of step 11; `telemetry suggest` leaves such slices out.
 7. Confirm a user can reach the work from a fresh start before marking Done. If not, file a
@@ -72,20 +80,95 @@ or still running at the deadline: never a pass). It skips the wait for a docs-on
 `.ravdo/ravdo worker finish <ID>` runs the mechanical steps once the handoff review is done
 (order 3–6 and 11–13 above). It first stops when the branch changes `.ravdo-changelog.json`,
 until you review that diff and pass `--changelog-reviewed`
-([delegation](delegation.md#integration)). Then come `merge --no-ff`, the unmerged-path check,
-`format`, `check --full`, the `check_full` outcome, agent exit, `telemetry harvest`, then removal
+([delegation](delegation.md#integration)). Then, in a [temporary worktree](#the-temporary-worktree),
+come `merge --no-ff`, the unmerged-path check, `setup`, `format` (skipped, with a line saying so,
+when none is configured) and `check --full`. The base branch is then fast-forwarded to the commit
+that passed. After that come the
+`check_full` outcome, agent exit, `telemetry harvest`, then removal
 of the worktree and the Herdr workspace (closed with `--group`), and one commit of the board and
 records changes; the merged branch is deleted only with `--delete-branch`. It harvests and keeps
 the handoff (copied to `reports/` in the main checkout, path printed) before removing the
-worktree, pushes only when `policy.push_after_integrate` is true, and stops at the first failure
-without cleaning up. A conflict leaves the merge for you to resolve; run
-the command again afterward. For a worker you merged by hand, `.ravdo/ravdo worker close <ID>`
+worktree, pushes only when `policy.push_after_integrate` is true, and stops at the first failure.
+After a failed check the base branch is where it was and the failure is recorded
+([outcomes](telemetry-store.md#outcomes)): correct the slice on its branch and run the
+command again. For a worker you merged by hand, `.ravdo/ravdo worker close <ID>`
 runs just the close-out half. It prints what remains: reachability, any CIR, follow-ups and Done;
 `.ravdo/ravdo worker commit <ID>` then commits those board and records edits.
 The agent and its workspace are ended through the launcher's `stop` and `close` verbs
 ([worker launchers](worker-launchers.md#optional-verbs)). The Herdr calls behind them (`agent exit`,
 `workspace list`, `workspace close <id> --group`) are
 listed in [delegation](delegation.md#launching-and-watching).
+
+## The temporary worktree
+
+`worker finish` merges and checks in `.ravdo-worktrees/<project>/finish-<id>`, beside the main
+checkout, and removes it at the end, also after a failure. One finish runs at a time.
+
+- **Meanwhile** you can claim tasks and edit the board in the main checkout. When the base branch
+  moved during the check, finish merges again onto the new commit. If the result differs from what
+  was checked only in board or records files, `check`'s quick steps are enough (privacy scan,
+  records, board, docs budget and the like). Any other difference gets one more full check; if the
+  base branch then moves by more than the board again, finish stops and nothing has landed. It also
+  stops when the base branch was rewritten or another branch is checked out.
+- **A conflict** leaves this worktree in place, and finish prints its path. Resolve it there, `git
+  add` and `git commit` there, and run finish again: it checks your merge and lands it. It stays
+  until it has landed, so a failed check of it is corrected there too. To start over, run
+  `git worktree remove --force <path>`.
+- **What lands is what was checked.** Changes that `format` makes in tracked files are committed and
+  land with the merge. New files it makes, and changes `setup` makes in tracked files, are named and
+  undone before the check. A check that changes a tracked file stops finish.
+
+Git leaves ignored files out of a new worktree. Each kind a check, `setup`, telemetry or `resume`
+uses is handled:
+
+| Ignored in the main checkout | In the temporary worktree |
+| ---------------------------- | ------------------------- |
+| Single files: `*.local.*` (leak-check patterns), `.env`, a key file | Copied in, up to 10 MB each. The copied files are named, and so is a larger one that stays behind |
+| Folders: `node_modules/`, `.venv/`, tool caches | Not copied, and named. `[commands].setup` must make what a check needs; when it fails, finish stops |
+| `.ravdo/` of a pinned framework | Unpacked from the user's cache, as for a worker |
+| `reports/check/` (logs, `result.json`) | Written there, then copied to the main checkout, also after a failure: `ravdo resume` reads it |
+| `telemetry/` | The check's timings are added to the project's store; the rest is written from the main checkout |
+| `reports/workers/`, `reports/finish/` | Read and written in the main checkout only |
+
+## Separate workflow repository
+
+With the workflow in its own repository ([plugins](plugins.md#separate-workflow-folder), ADR-0009),
+the same commands work from the code checkout. The code repository gets only the merge; the claim,
+`Close out <ID>` and `Record <ID>` commits go to the workflow repository.
+
+- **Message.** The merge says `Merge finished work`: no task id, title or branch. The contract tells
+  workers to leave the task id and the branch name out of their commit messages too. Agent
+  attribution lines stay. By hand: `git merge --no-ff --no-log -m "Merge finished work" <branch>`.
+- **Order.** `worker finish` merges and checks the code in the temporary worktree, moves the code's
+  base branch, pushes the code, closes the worker out, notes
+  `Shipped in code commit <id>.` on the task, commits the board and records, pushes the workflow and
+  reads the code's CI run last. It pushes the workflow only when it pushed the code. When you push by
+  hand, push the code first.
+- **After a stop** run `worker finish <ID>` again, at whatever step it stopped: it repeats no merge
+  or commit. Once the worktree is gone it goes by `reports/finish/<id>.json` in the main checkout, so
+  do not delete that file. If a push of the workflow was refused, pull there first.
+- **Before launch** the workflow folder must be a clone of its own with a branch checked out; launch,
+  `finish`, `close` and `commit` stop before changing anything otherwise. The claim goes to that
+  repository's default branch.
+- `worker commit` commits later board edits there and pushes nothing. It also fails on uncommitted
+  changes in the code checkout.
+
+## Known limitations
+
+- Separate workflow repository: of the commit message rule ravdo checks only task ids. `check`, and
+  so `finish` before it pushes, fails on one in a commit that no remote has, a worker's own
+  included. A branch name or title without an id passes: read `git log <base>..<branch>` for those.
+  When `finish` stops on an id, reword on the branch and run it again: nothing was merged.
+- Separate workflow repository: a board whose CLI cannot append a note gets no `Shipped in` line;
+  finish prints the line to add and goes on.
+- Separate workflow repository: every change of the code's base branch during a check gets a new full
+  check. Board commits go to the other repository and do not move it.
+- The quick steps after a board-only move do not include your own jobs, such as a leak check in
+  `[check.extra]`: a board commit made during the check is not read by it before the push.
+- Every finish runs `setup` in a new worktree, so it needs the network whenever `setup` does.
+- A check that needs an ignored folder or a submodule that `setup` does not make fails, or skips
+  part of its work, in the temporary worktree. A job that then reports `not configured` does not stop
+  finish: read the result line.
 
 ## Decision review
 

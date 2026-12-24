@@ -1,11 +1,13 @@
-"""The time budget contract for python-tool `test` (.ravdo/docs/process/checks.md).
+"""python-tool `test`: unittest runs and the time budget contract (.ravdo/docs/process/checks.md).
 
     python budget_runner.py pytest|unittest [the runner's args]
 
-python-tool runs this instead of `-m pytest` or `-m unittest discover` when RAVDO_TEST_TIMES or
-RAVDO_SKIP_TESTS is set. Test ids are pytest node ids, or unittest's dotted `test.id()`.
-Both variables are removed before any test module is imported. Standard library only; pytest is
-imported in pytest mode alone.
+python-tool always runs unittest through this, and pytest only when RAVDO_TEST_TIMES or
+RAVDO_SKIP_TESTS is set. A successful unittest run with no test run or skipped exits 5, as pytest
+does, on every Python version; a failed one exits 1.
+
+Test ids are pytest node ids, or unittest's dotted `test.id()`. Both variables are removed before
+any test module is imported. Standard library only; pytest is imported in pytest mode alone.
 """
 
 import importlib.util
@@ -14,6 +16,8 @@ import os
 import sys
 import time
 import unittest
+
+NO_TESTS = 5  # pytest's exit status for a run that collected nothing
 
 
 class Times:
@@ -158,11 +162,16 @@ def run_unittest(times, args):
 
     argv = ["python -m unittest", "discover", *args]
     sys.argv = argv
+    runner = Runner if times.report or times.skip else None
     try:
-        unittest.main(module=None, argv=argv, testRunner=Runner)
+        result = unittest.main(module=None, argv=argv, testRunner=runner, exit=False).result
     except SystemExit as done:
         return done.code
-    return 0
+    # unittest's own status differs by version: 3.11 exits 0 with no tests, and some 3.12
+    # releases exit 5 when setUpClass failed and so no test ran.
+    if not result.wasSuccessful():
+        return 1
+    return 0 if result.testsRun or result.skipped else NO_TESTS
 
 
 def main(runner, args):

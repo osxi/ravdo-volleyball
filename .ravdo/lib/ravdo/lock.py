@@ -16,6 +16,8 @@ from urllib.parse import urlsplit, urlunsplit
 PATH = ".ravdo/lock.json"
 # Applied prices belong to the project, even though they live beside the shipped seed.
 LOCAL_PRICES = ".ravdo/data/telemetry_prices.local.json"
+# What a pinned install (pinned.py) leaves in a clone whose project went back to a committed one.
+UNPACKING = (".ravdo/unpacked.local.txt", ".ravdo/unpack.local.lock")
 # Installed from a ravdo checkout; keep its path out of the lock (privacy, determinism).
 LOCAL = "local"
 SCP_STYLE = re.compile(r"^[\w.-]+@[\w.-]+:(?!//)[^\s?#]+$")  # user@host:path (CDR-0005)
@@ -32,7 +34,7 @@ def managed_files(root: Path) -> dict[str, str]:
         rel = path.relative_to(root).as_posix()
         if (
             not path.is_file()
-            or rel in (PATH, LOCAL_PRICES)
+            or rel in (PATH, LOCAL_PRICES, *UNPACKING)
             or "__pycache__" in path.parts
             or path.suffix == ".pyc"
         ):

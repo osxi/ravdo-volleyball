@@ -6,10 +6,18 @@
 # With Cargo.lock in the project root, or in a workspace member the workspace root's, each adds
 # --locked, so a stale lockfile fails the command and stays unchanged. Extra arguments after the
 # command go to cargo.
+# `resolve <command>` (`ravdo doctor` asks) prints the cargo command, one argument per line and
+# without --locked, and runs nothing.
 set -eu
 
 cmd="${1:-}"
 [ "$#" -gt 0 ] && shift
+resolve=""
+if [ "$cmd" = resolve ]; then
+	resolve=1
+	cmd="${1:-}"
+	[ "$#" -eq 0 ] || shift
+fi
 
 case "$cmd" in
 setup) sub=fetch ;;
@@ -20,6 +28,11 @@ lint) sub=clippy ;;
 	exit 2
 	;;
 esac
+
+if [ -n "$resolve" ]; then
+	printf '%s\n' cargo "$sub" "$@"
+	exit 0
+fi
 
 locked=""
 if [ -f Cargo.lock ]; then

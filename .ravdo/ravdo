@@ -1,11 +1,30 @@
 #!/usr/bin/env python3
 """ravdo entry point: runs the package next to this file (symlinks resolved).
 
+In a project with a separate workflow repository (ADR-0009 point 8) git tracks only this file, an
+ignore file and `pin.json` in `.ravdo/`. Then the rest of the pinned version is fetched with git
+once per user, kept in a cache and unpacked here, and nothing runs unless it matches the pin.
+Without a pin none of that is used. lib/ravdo/pinned.py loads this file for the same functions.
+
 Keep this file 3.6-compatible syntax: it must run on an old system python3 to explain itself.
 """
 
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows: two first runs in one project, or two cache repairs, can collide
+    fcntl = None
 
 if sys.version_info < (3, 11):  # noqa: UP036 (this file must run on old interpreters)
     sys.exit(
@@ -14,9 +33,405 @@ if sys.version_info < (3, 11):  # noqa: UP036 (this file must run on old interpr
         )
     )
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+HERE = Path(__file__).resolve().parent
+PUBLIC = "https://github.com/osxi/ravdo.git"
+SOURCE_ENV, SOURCE_KEY = "RAVDO_SOURCE", "ravdo.source"
+CACHE_ENV = "RAVDO_CACHE"
+ENTRY, PIN, IGNORE = "ravdo", "pin.json", ".gitignore"
+# *.local.*: ravdo's block in the project's .gitignore covers these two without the ignore file.
+STAMP, LOCK = "unpacked.local.txt", "unpack.local.lock"
+# In .ravdo/ but not part of a release.
+OWN = (PIN, IGNORE, STAMP, LOCK, "lock.json", "data/telemetry_prices.local.json")
+# What a pin may hold. A release is always X.Y.Z, and the fetch is into a SHA-1 repository.
+SHAPES = {
+    "version": r"[0-9]{1,9}(\.[0-9]{1,9}){2}",
+    "sha256": r"[0-9a-f]{64}",
+    "commit": r"[0-9a-f]{40}",
+}
+FETCH_SECONDS = 600
+# Set while a git hook runs; they would point the git calls here at the project's repository.
+GIT_PLACES = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_WORK_TREE",
+)
+SET_SOURCE = (
+    f"`git config {SOURCE_KEY} <url or absolute path>` in this repository (in CI, set {SOURCE_ENV})"
+)
 
-from ravdo.cli import main  # noqa: E402
+
+class PinError(Exception):
+    """The pinned ravdo cannot be used; nothing of it has run."""
+
+
+# --- what a release holds ---
+
+
+def entries(folder):
+    """Path -> digest and executable bit of every release file in `folder`; "link" for a link."""
+    out = {}
+    for where, folders, files in os.walk(str(folder)):
+        links = [name for name in folders if os.path.islink(os.path.join(where, name))]
+        folders[:] = [name for name in folders if name != "__pycache__" and name not in links]
+        for name in files + links:
+            path = os.path.join(where, name)
+            rel = os.path.relpath(path, str(folder)).replace(os.sep, "/")
+            if rel in OWN or name == ".DS_Store":
+                continue
+            if os.path.islink(path):
+                out[rel] = "link"
+                continue
+            with open(path, "rb") as fh:
+                digest = hashlib.sha256(fh.read()).hexdigest()
+            out[rel] = "{} {}".format(digest, "x" if os.stat(path).st_mode & 0o100 else "-")
+    return out
+
+
+def manifest(found):
+    """The text whose sha256 is the pin's checksum: one sorted line per file."""
+    return "".join(f"{found[rel]} {rel}\n" for rel in sorted(found))
+
+
+def checksum(found):
+    return hashlib.sha256(manifest(found).encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def read_pin(folder):
+    """The pin, checked: its values become a path and git arguments, and any branch can set them."""
+    path = folder / PIN
+    try:
+        pin = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise PinError(f"cannot read {path}: {err}") from None
+    good = isinstance(pin, dict) and "version" in pin and "sha256" in pin
+    if not good or not all(
+        key in SHAPES and isinstance(value, str) and re.fullmatch(SHAPES[key], value)
+        for key, value in pin.items()
+    ):
+        raise PinError(f"{path} is not a valid pin; restore it with git")
+    return pin
+
+
+def title(pin):
+    """The version, and the commit when the pin names one."""
+    commit = pin.get("commit")
+    return "v{}{}".format(pin["version"], f" (commit {commit})" if commit else "")
+
+
+# --- where it comes from ---
+
+
+def shown(text):
+    """`text` without the user name and password of a URL."""
+    return re.sub(r"(://)[^/@\s]+@", r"\1", text)
+
+
+def git(where, *args):
+    env = {key: value for key, value in os.environ.items() if key not in GIT_PLACES}
+    env.setdefault("GIT_TERMINAL_PROMPT", "0")  # an existing login or a clear failure
+    return subprocess.run(
+        ["git", "-C", str(where)] + list(args),
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=FETCH_SECONDS,
+    )
+
+
+def repository(folder):
+    """The nearest folder with a `.git`, from `folder` up; None outside a repository."""
+    here = Path(os.path.realpath(str(folder)))
+    for path in [here] + list(here.parents):
+        if os.path.lexists(str(path / ".git")):
+            return path
+    return None
+
+
+def configured(folder):
+    """The source that $RAVDO_SOURCE or this repository's own git config names, or "". Without a
+    folder (no repository yet) only the first is read."""
+    value = os.environ.get(SOURCE_ENV, "")
+    where = repository(folder) if folder and not value else None
+    if where:
+        done = git(where, "config", "--local", "--get", SOURCE_KEY)
+        value = "" if done.returncode else done.stdout.strip()
+    path = os.path.expanduser(value)
+    if not value or os.path.isabs(path):
+        return path
+    if value.startswith("-") or ":" not in value:  # a relative path differs in each worktree
+        raise PinError(
+            f"the source {shown(value)!r} is not a URL or an absolute path; set it with "
+            f"{SET_SOURCE}"
+        )
+    return value
+
+
+def source(folder):
+    return configured(folder) or PUBLIC
+
+
+def named(pin, folder):
+    """The source to fetch `pin` from. A pin with a commit needs one that the user named."""
+    chosen = configured(folder)
+    if chosen or "commit" not in pin:
+        return chosen or PUBLIC
+    project = Path(os.path.realpath(str(folder))).parent
+    clone = (repository(folder) or project).parent / "ravdo-release"
+    raise PinError(
+        "this project pins ravdo {}. A pin with a commit needs a source that you name; nothing "
+        "was fetched, unpacked or run.\nIf you do not expect a commit, first see how it got "
+        "there: `git log -p -- .ravdo/{}`. Then do one of these in {}\n"
+        "- move the pin to the newest release; this commits the new pin:\n"
+        "    git clone -q --depth 1 {} {} && {} upgrade --from {}\n"
+        "- or, to run that commit, name the source that has it: this one, or the URL or absolute "
+        "path of another:\n"
+        "    git config {} {}\n"
+        "  Each clone sets its own; in CI, set {} to the source".format(
+            title(pin), PIN, project,
+            PUBLIC, shlex.quote(str(clone)), shlex.quote(str(clone / "framework" / ENTRY)), PUBLIC,
+            SOURCE_KEY, PUBLIC, SOURCE_ENV,
+        )
+    )  # fmt: skip
+
+
+def cache():
+    """The user's cache; each folder in it is a release, named by its checksum."""
+    base = os.environ.get("XDG_CACHE_HOME", "")
+    if not os.path.isabs(base):
+        base = os.path.join(os.path.expanduser("~"), ".cache")
+    path = os.path.expanduser(os.environ.get(CACHE_ENV, "") or os.path.join(base, "ravdo"))
+    if not os.path.isabs(path):
+        raise PinError(f"{CACHE_ENV} must be an absolute path, not {path!r}")
+    return Path(path)
+
+
+def download(origin, pin, into):
+    """The framework that `pin` names at `origin` (its commit, else the version's tag), in the
+    empty folder `into`. Not yet compared with anything."""
+    name = title(pin)
+    ref = pin.get("commit") or "refs/tags/v" + pin["version"]
+    plain = ["-c", "core.hooksPath=" + os.devnull, "-c", "core.autocrlf=false"]
+    plain += ["-c", "core.eol=lf", "-c", "advice.detachedHead=false"]
+    steps = (
+        ["init", "-q", "--template=", "."],
+        plain + ["fetch", "-q", "--depth", "1", "--no-tags", "--", origin, ref],
+        plain + ["checkout", "-q", "FETCH_HEAD", "--", "framework"],
+    )
+    for step in steps:
+        try:
+            done = git(into, *step)
+        except subprocess.TimeoutExpired:
+            why = f"no answer in {FETCH_SECONDS} seconds"
+        else:
+            if not done.returncode:
+                continue
+            why = done.stderr.strip() or f"git exited {done.returncode}"
+        raise PinError(
+            f"cannot get ravdo {name} from {shown(origin)}: {shown(why)}\nIt is fetched once per "
+            "version. Check the network and that your Git login can read it, or name a mirror, a "
+            f"private repository or a local clone with {SET_SOURCE}"
+        )
+    tree = into / "framework"
+    if "link" in entries(tree).values():  # a copy would follow it out of the release
+        raise PinError(f"ravdo {name} from {shown(origin)} holds a symbolic link")
+    return tree
+
+
+def copy(tree, rel, folder, found):
+    """Put one file of `tree` in `folder` in a single step, so a reader never sees half of it."""
+    target = folder / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, partial = tempfile.mkstemp(prefix=".ravdo-", dir=str(target.parent))
+    os.close(fd)
+    try:
+        shutil.copyfile(str(tree / rel), partial)
+        os.chmod(partial, 0o755 if found[rel].endswith("x") else 0o644)
+        os.replace(partial, str(target))
+    except BaseException:
+        os.unlink(partial)
+        raise
+
+
+def intact(kept):
+    """Whether a cache entry holds the release it is named after. Another process can move a
+    damaged one away while it is read here, so one that cannot be read is damaged too."""
+    try:
+        return kept.is_dir() and checksum(entries(kept)) == kept.name
+    except OSError:
+        return False
+
+
+def place(made, kept):
+    """Rename `made` to `kept`; whether `kept` is good now. A rename never replaces a folder that
+    has files, so an entry of another process stays."""
+    try:
+        os.rename(str(made), str(kept))
+    except OSError:
+        return intact(kept)
+    return True
+
+
+def keep(tree):
+    """Put a release in the cache under its own checksum; returns that folder. An OSError means
+    the cache cannot be written. Other projects use the cache at the same time, and readers take no
+    lock: a good entry is never touched, and a damaged one is moved away whole, under a lock."""
+    found = entries(tree)
+    kept = cache() / checksum(found)
+    if intact(kept):
+        return kept
+    cache().mkdir(mode=0o700, parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="new-", dir=str(cache())))
+    made = work / "made"
+    try:
+        made.mkdir(mode=0o700)
+        for rel in found:
+            copy(tree, rel, made, found)
+        if not place(made, kept):
+            with locked(cache()):
+                if not place(made, kept):  # still damaged: nobody replaced it meanwhile
+                    os.rename(str(kept), str(work / "damaged"))
+                    if not place(made, kept):
+                        raise OSError(f"cannot replace the damaged {kept}")
+    finally:
+        shutil.rmtree(str(work), ignore_errors=True)
+    return kept
+
+
+@contextlib.contextmanager
+def release(pin, origin):
+    """A folder with the pinned release, from the cache or else from `origin`."""
+    kept = cache() / pin["sha256"]
+    if intact(kept):
+        yield kept
+        return
+    print(
+        f"ravdo: fetching {title(pin)} from {shown(origin)} (once per version)",
+        file=sys.stderr,
+    )
+    tmp = tempfile.mkdtemp(prefix="ravdo-fetch-")
+    try:
+        tree = download(origin, pin, Path(tmp))
+        got = checksum(entries(tree))
+        if got != pin["sha256"]:
+            raise PinError(
+                "ravdo {} from {} does not match the checksum in .ravdo/{}; it was not "
+                "unpacked and nothing ran\n  pinned   sha256 {}\n  received sha256 {}\nEither the "
+                "source is not the one the pin was made from, or its release was changed".format(
+                    title(pin), shown(origin), PIN, pin["sha256"], got
+                )
+            )
+        with contextlib.suppress(OSError):  # a cache that cannot be written only costs a fetch
+            tree = keep(tree)
+        yield tree
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# --- unpacking ---
+
+
+def edited(folder):
+    """The unpacked files that were changed or added since. A missing one is not an edit: git
+    removes them when it switches to a commit that tracks the framework and back."""
+    try:
+        text = (folder / STAMP).read_text(encoding="utf-8", errors="surrogateescape")
+    except OSError:
+        return []
+    then = {}
+    for line in text.splitlines():
+        digest, _, rest = line.partition(" ")
+        bit, _, rel = rest.partition(" ")
+        then[rel] = f"{digest} {bit}"
+    # The entry file is tracked: git brings a new one together with a new pin.
+    return sorted(r for r, what in entries(folder).items() if r != ENTRY and then.get(r) != what)
+
+
+def sync(tree, folder):
+    """Make `folder` hold the release in `tree`, the tracked entry file excepted. The stamp goes
+    first and comes back last, so a stopped run is known and done again."""
+    stamp = folder / STAMP
+    with contextlib.suppress(FileNotFoundError):
+        stamp.unlink()
+    new, old = entries(tree), entries(folder)
+    for rel in old:
+        if rel not in new:
+            (folder / rel).unlink()
+    for where, _, _ in os.walk(str(folder), topdown=False):
+        if os.path.basename(where) == "__pycache__":
+            shutil.rmtree(where, ignore_errors=True)
+        elif where != str(folder):
+            with contextlib.suppress(OSError):  # not empty
+                os.rmdir(where)
+    for rel, what in new.items():
+        if rel != ENTRY and old.get(rel) != what:
+            copy(tree, rel, folder, new)
+    partial = folder / (STAMP + ".partial")
+    partial.write_text(manifest(new), encoding="utf-8", errors="surrogateescape")
+    os.replace(str(partial), str(stamp))
+
+
+@contextlib.contextmanager
+def locked(folder):
+    if fcntl is None:
+        yield
+        return
+    with open(str(folder / LOCK), "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
+def refuse_edits(folder):
+    changed = edited(folder)
+    if changed:
+        raise PinError(
+            "these files in {} are not the pinned ravdo's: {}\nMove your changes elsewhere, "
+            "then delete {} to get the pinned files back".format(
+                folder, ", ".join(changed[:20]), folder / STAMP
+            )
+        )
+
+
+def ready(folder):
+    """Make sure `folder` (a project's .ravdo/) holds exactly the pinned release."""
+    pin = read_pin(folder)
+    origin = named(pin, folder) if "commit" in pin else ""  # else only a fetch looks for one
+    if checksum(entries(folder)) == pin["sha256"]:
+        return
+    with locked(folder):
+        found = entries(folder)
+        if checksum(found) == pin["sha256"]:  # another process did it meanwhile
+            return
+        refuse_edits(folder)
+        with release(pin, origin or source(folder)) as tree:
+            sync(tree, folder)
+        if checksum(entries(folder)) != pin["sha256"]:
+            raise PinError(
+                "{} is not the pinned v{}'s; restore it and {} with git".format(
+                    folder / ENTRY, pin["version"], PIN
+                )
+            )
+
+
+def main():
+    if os.path.lexists(str(HERE / PIN)):
+        try:
+            ready(HERE)
+        except (PinError, OSError, subprocess.SubprocessError) as err:
+            sys.exit(f"ravdo: {err}")
+    elif not (HERE / "lib").is_dir():
+        sys.exit(f"ravdo: {HERE} has neither lib/ nor {PIN}; restore it with git")
+    sys.path.insert(0, str(HERE / "lib"))
+    from ravdo.cli import main as run
+
+    return run()
+
 
 if __name__ == "__main__":
     sys.exit(main())

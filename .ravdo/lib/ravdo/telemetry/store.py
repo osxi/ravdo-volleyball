@@ -88,7 +88,7 @@ def handle(cfg, verb, args, payload):
         return 1, {"error": bad[0], "code": bad[1]}
     if verb == "capabilities":
         return 0, {"protocol": 1, "name": DEFAULT, "verbs": list(VERBS)}
-    db = project_store(cfg.root)
+    db = project_store(cfg.workflow)
     try:
         if verb == "load":
             return 0, {"records": db.load(payload["collection"])}
@@ -157,9 +157,7 @@ def serve():
         payload = json.load(sys.stdin)
         if not isinstance(payload, dict):
             raise ValueError
-        cfg = config.Config(
-            Path(os.environ["RAVDO_ROOT"]), json.loads(Path(os.environ["RAVDO_CONFIG"]).read_text())
-        )
+        cfg = config.from_protocol(json.loads(Path(os.environ["RAVDO_CONFIG"]).read_text()))
         rc, out = handle(cfg, sys.argv[1] if len(sys.argv) > 1 else "", sys.argv[2:], payload)
     except (ValueError, KeyError, OSError):
         rc, out = 1, {"error": "invalid telemetry protocol input", "code": "invalid-input"}

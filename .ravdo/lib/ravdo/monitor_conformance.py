@@ -199,9 +199,7 @@ def checks(s):
 def run(value, cfg=None):
     cfg = cfg or config.Config(Path.cwd(), config.DEFAULTS)
     # Use selection validation, then exercise even the bundled monitor through its executable.
-    selected = monitor.resolve(
-        config.Config(cfg.root, config.merge(cfg.data, {"worker": {"monitor": value}}))
-    )
+    selected = monitor.resolve(cfg.having({"worker": {"monitor": value}}))
     with tempfile.TemporaryDirectory(prefix="ravdo-monitor-conformance-") as tmp:
         root = Path(tmp).resolve()
         (root / "reports").mkdir()

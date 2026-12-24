@@ -253,7 +253,7 @@ def write_lock(root: Path):
 
 
 def handle(cfg: config.Config, verb: str, args: list[str], payload: dict) -> tuple[int, dict]:
-    root = cfg.root
+    root = cfg.workflow
     try:
         if verb == "capabilities":
             return 0, {
@@ -308,7 +308,7 @@ def serve():
         payload = json.loads(sys.stdin.read() or "{}")
         if not isinstance(payload, dict):
             raise ValueError("input must be an object")
-        cfg = config.Config(Path(os.environ["RAVDO_ROOT"]), data)
+        cfg = config.from_protocol(data)
         argv = sys.argv[1:]
         rc, out = handle(cfg, argv[0] if argv else "", argv[1:], payload)
     except (ValueError, OSError) as err:

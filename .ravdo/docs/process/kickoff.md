@@ -81,7 +81,8 @@ they use synthetic data only.
    architecture, not approval of a redesign. Keep uncertain decisions proposed for human
    review; preserve existing ADR-0001.
 5. Create a make-check-green task with acceptance criteria requiring configured commands
-   and `.ravdo/ravdo check --jobs 4` to print `All checks passed.`; verification must include
+   and `.ravdo/ravdo check --jobs 4` to print `All checks passed.`, or `Checks passed;` naming only
+   jobs the human agreed the project does without; verification must include
    relevant full suites. If the baseline is already green, record the actual command/result
    instead of inventing repair work. Run configured checks after discovery only when their
    local effects are understood and authorized.

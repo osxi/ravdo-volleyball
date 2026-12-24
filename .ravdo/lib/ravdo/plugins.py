@@ -19,7 +19,7 @@ NAME = re.compile(
 
 
 def project_dir(cfg: config.Config) -> Path:
-    return cfg.root / cfg.get("plugins", "dir")
+    return cfg.workflow / cfg.get("plugins", "dir")
 
 
 def where(cfg: config.Config) -> str:
@@ -33,8 +33,9 @@ def override(cmd: str, cfg: config.Config) -> str | None:
 
 
 def override_path(cfg: config.Config, value: str) -> Path:
+    """An executable's path as ravdo.toml gives it: relative to the folder ravdo.toml is in."""
     path = Path(value).expanduser()
-    return path if path.is_absolute() else cfg.root / path
+    return path if path.is_absolute() else cfg.workflow / path
 
 
 def find(cmd: str, cfg: config.Config) -> Path | None:
@@ -68,15 +69,17 @@ def executable(path: Path) -> bool:
 
 
 @contextlib.contextmanager
-def protocol_env(cfg: config.Config):
-    """The caller's environment plus RAVDO_ROOT, RAVDO_PROTOCOL and RAVDO_CONFIG (removed after)."""
+def protocol_env(cfg: config.Config, root: Path | None = None):
+    """The caller's environment plus RAVDO_ROOT, RAVDO_CODE_ROOT, RAVDO_PROTOCOL and RAVDO_CONFIG
+    (removed after). `root` is the RAVDO_ROOT of a store adapter; default the code root."""
     fd, tmp = tempfile.mkstemp(prefix="ravdo-config-", suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(config.to_json(cfg))
         yield {
             **os.environ,
-            "RAVDO_ROOT": str(cfg.root),
+            "RAVDO_ROOT": str(root or cfg.root),
+            "RAVDO_CODE_ROOT": str(cfg.root),
             "RAVDO_PROTOCOL": str(PROTOCOL),
             "RAVDO_CONFIG": tmp,
         }
@@ -84,7 +87,9 @@ def protocol_env(cfg: config.Config):
         os.unlink(tmp)
 
 
-def run(path: Path, args: list[str], cfg: config.Config, stdin=None) -> int:
+def run(
+    path: Path, args: list[str], cfg: config.Config, stdin=None, root: Path | None = None
+) -> int:
     """Run with the protocol env and return the exit code. Remove RAVDO_CONFIG afterward."""
     if not path.is_file():
         print(f"ravdo: {path}: no such file", file=sys.stderr)
@@ -92,7 +97,7 @@ def run(path: Path, args: list[str], cfg: config.Config, stdin=None) -> int:
     if not executable(path):
         print(f"ravdo: {path} is not executable (chmod +x it)", file=sys.stderr)
         return 126
-    with protocol_env(cfg) as env:
+    with protocol_env(cfg, root) as env:
         try:
             rc = subprocess.call([str(path), *args], env=env, stdin=stdin)
         except OSError as err:  # no shebang, bad interpreter

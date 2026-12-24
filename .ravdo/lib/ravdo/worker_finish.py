@@ -2,15 +2,16 @@
 
 Order: fast-forward a sandboxed worker's branch to its detached HEAD (worker_state.py), stop
 when the branch changes the changelog acceptance record and --changelog-reviewed is
-not given (RV-263), merge --no-ff, unmerged-path check, format, check --full, record the
-check_full outcome, exit the agent, harvest telemetry (and share it when [telemetry] share =
-auto), copy the handoff to the main checkout's reports/ (printing its path), remove the worktree,
-have the launcher close its workspace, commit the board and records changes, then push only when
-policy.push_after_integrate is true. Deleting the merged branch needs --delete-branch. The first
-failure stops the command with everything after it untouched. After a push it reads the hosted
-CI run for the pushed
-commit with `gh` (skipped for a board, records or docs-only push); a run it cannot read is
-reported as not read, never as a pass, and a red run fails the command.
+not given (RV-263), merge, format and check --full in a temporary worktree and fast-forward the main
+checkout to the commit that passed (worker_land.py; a failure leaves the base branch where it was
+and is recorded too),
+record the check_full outcome, exit the agent, harvest telemetry (and share it when [telemetry]
+share = auto), copy the handoff to the main checkout's reports/ (printing its path), remove the
+worktree, have the launcher close its workspace, commit the board and records changes, then push
+only when policy.push_after_integrate is true. Deleting the merged branch needs --delete-branch.
+The first failure stops the command with everything after it untouched. After a push it reads the
+hosted CI run for the pushed commit with `gh` (skipped for a board, records or docs-only push); a
+run it cannot read is reported as not read, never as a pass, and a red run fails the command.
 Judgment stays with the coordinator.
 The harvest also refreshes the git-derived outcomes of every stored task (telemetry-store.md).
 
@@ -23,6 +24,10 @@ ticked criteria, Done) and fails when anything else is left uncommitted.
 
 The board and records paths come from each adapter's optional `paths` capability; an adapter
 that lists none falls back to FALLBACK_PATHS. They are resolved before anything changes.
+
+With a separate workflow repository (ADR-0009) finish pushes the code right after the check, and
+commits and pushes the board and records there after the close-out. A second run after a stop does
+what is left, also when the worktree is already gone.
 """
 
 import json
@@ -43,6 +48,9 @@ from . import (
     records_store,
     recordshape,
     worker,
+    worker_land,
+    worker_linked,
+    worker_slots,
     worker_state,
 )
 from .changelog_check import RECORD
@@ -72,15 +80,22 @@ class Stop(Exception):
 
 
 def git_run(cwd: Path, *args: str) -> tuple[int, str]:
+    """(exit code, output). A warning is part of it only on failure: callers read names and ids."""
     done = subprocess.run(
         ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=False, timeout=600
     )
-    return done.returncode, (done.stdout + done.stderr).strip()
+    return done.returncode, (done.stdout + (done.stderr if done.returncode else "")).strip()
 
 
 def run_cli(cfg: config.Config, *args: str) -> int:
-    """Run one `.ravdo/ravdo` subcommand from the project root, output passing through."""
-    return subprocess.run([str(cfg.root / cfg.cli), *args], cwd=cfg.root, check=False).returncode
+    """Run one `.ravdo/ravdo` subcommand from the project root, output passing through.
+
+    The project is the one in `cfg`, whatever root this process inherited.
+    """
+    roots = ("RAVDO_ROOT", "RAVDO_CODE_ROOT", "RAVDO_CONFIG")
+    env = {key: value for key, value in os.environ.items() if key not in roots}
+    argv = [str(cfg.root / cfg.cli), *args]
+    return subprocess.run(argv, cwd=cfg.root, env=env, check=False).returncode
 
 
 def find_worker(cfg: config.Config, task: str) -> tuple[str, Path]:
@@ -179,30 +194,61 @@ def exit_agent(cfg: config.Config, selected, task: str, name: str, wt: Path) -> 
 
 
 def close_out(
-    cfg: config.Config, task: str, branch: str, wt: Path, name: str, delete_branch: bool, selected
+    cfg: config.Config,
+    task: str,
+    branch: str,
+    wt: Path,
+    name: str,
+    delete_branch: bool,
+    selected,
+    progress: dict | None = None,
 ) -> None:
     """Exit the agent, harvest, keep the handoff, remove the worktree, close what the launcher
     left open (a Herdr workspace).
 
-    The branch is deleted only on request.
+    The branch is deleted only on request. `progress` is the record that a second run goes by once
+    the worktree is gone (worker_linked.py).
     """
     resource = exit_agent(cfg, selected, task, name, wt)
     step("telemetry harvest", run_cli(cfg, "telemetry", "harvest", task))
     if cfg.get("telemetry", "share") == "auto":
         step("telemetry share", run_cli(cfg, "telemetry", "share"))
     keep_handoff(cfg, task, wt)
-    req = {"worker": name, "worktree": str(wt.resolve()), "resource": resource}
-    record = worker_state.for_worktree(cfg.root, wt)
+    if progress is not None:
+        progress |= {"worktree": str(wt.resolve()), "resource": resource}
+        progress["delete_branch"] = delete_branch
+        worker_linked.save(cfg, progress)
     code, text = git_run(cfg.root, "worktree", "remove", str(wt))
     step("remove worktree", code, text)
+    after_removal(cfg, branch, wt, delete_branch)
+    close_resource(selected, wt, name, resource)
+    if progress is not None:
+        resource_closed(cfg, progress)
+
+
+def resource_closed(cfg: config.Config, progress: dict) -> None:
+    """A second run must not close it again: its id may be another worker's by then."""
+    progress["resource"] = ""
+    worker_linked.save(cfg, progress)
+
+
+def after_removal(cfg: config.Config, branch: str, wt: Path, delete_branch: bool) -> None:
+    """Forget the worker, and delete its branch on request."""
+    record = worker_state.for_worktree(cfg.root, wt)
     if record:
         worker_state.forget(cfg.root, record)
     worker_state.drop(cfg.root, branch)  # an unsandboxed headless worker has only this folder
+    worker_slots.forget(cfg, branch)
     if delete_branch:
         code, text = git_run(cfg.root, "branch", "-d", branch)
         step(f"delete merged branch {branch}", code, text)
     else:
         print(f"kept branch {branch} (pass --delete-branch to delete it)")
+
+
+def close_resource(selected, wt: Path, name: str, resource: str) -> None:
+    """Close what the launcher left open."""
+    req = {"worker": name, "worktree": str(wt.resolve()), "resource": resource}
     if resource and selected.has("close"):
         try:
             selected.call("close", payload=req)
@@ -234,23 +280,25 @@ def board_paths(cfg: config.Config) -> list[str]:
 def commit_board(
     cfg: config.Config, task: str, paths: list[str], message: str = "Close out {task}"
 ) -> str:
-    """Commit board and records changes in the main checkout; nothing else is ever staged.
+    """Commit board and records changes in the workflow folder (the main checkout, unless the
+    project is linked to another repository); nothing else is ever staged.
 
     The commit is limited to `paths` (`git commit --only`), so an unrelated edit or an already
-    staged file stays out. Whatever remains dirty afterwards is named, not committed, and
-    returned.
+    staged file stays out. Whatever remains dirty afterwards, in either repository, is named, not
+    committed, and returned.
     """
-    paths = [p for p in paths if (cfg.root / p).exists()]  # git rejects a missing pathspec
+    home = cfg.workflow
+    paths = [p for p in paths if (home / p).exists()]  # git rejects a missing pathspec
     if not paths:  # an empty pathspec would mean the whole tree
         print("ok: no board or records paths exist; nothing to commit")
-        return git_run(cfg.root, "status", "--porcelain", "--untracked-files=no")[1]
-    code, text = git_run(cfg.root, "status", "--porcelain", "--", *paths)
+        return uncommitted(cfg)
+    code, text = git_run(home, "status", "--porcelain", "--", *paths)
     if code:
         raise Stop(f"git status failed: {text}")
     if text:
-        step("stage board and records", git_run(cfg.root, "add", "-A", "--", *paths)[0])
+        step("stage board and records", git_run(home, "add", "-A", "--", *paths)[0])
         code, text = git_run(
-            cfg.root,
+            home,
             "commit",
             "--only",
             "-m",
@@ -261,17 +309,104 @@ def commit_board(
         step("commit board and records", code, text)
     else:
         print("ok: no board or records changes to commit")
-    code, rest = git_run(cfg.root, "status", "--porcelain", "--untracked-files=no")
+    rest = uncommitted(cfg)
     if rest:
         print(f"left uncommitted outside the board and records:\n{rest}")
     return rest
 
 
-def pushed_paths(cfg: config.Config, before: str) -> list[str] | None:
+def uncommitted(cfg: config.Config) -> str:
+    """The tracked files with changes, in both repositories of a linked project."""
+    found = []
+    for repo in dict.fromkeys((cfg.root, cfg.workflow)):
+        text = git_run(repo, "status", "--porcelain", "--untracked-files=no")[1]
+        if text:
+            found.append(f"in {repo}:\n{text}" if cfg.linked else text)
+    return "\n".join(found)
+
+
+def note_commit(cfg: config.Config, task: str, commit: str) -> None:
+    """Name the code commit on the task, once: the merge message does not name the task."""
+    note = f"Shipped in code commit {commit}."
+    try:
+        backend = board_backend.resolve(cfg)
+        if note in (backend.call("get", task)["task"].get("body") or ""):
+            return
+        edit = ["task", "edit", task, "--append-notes", note]
+        rc = backend.passthrough(edit, stdin=subprocess.DEVNULL)
+        why = f"the board's task edit exited {rc}" if rc else ""
+    except (adapter.AdapterError, OSError) as err:
+        why = str(err)
+    if why:
+        print(
+            f'ravdo: worker: could not note the code commit on {task} ({why}); add "{note}" to '
+            "the task yourself",
+            file=sys.stderr,
+        )
+
+
+def settle_workflow(cfg: config.Config, task: str, paths: list[str], progress: dict) -> None:
+    """The workflow repository's half: note the code commit, commit, and push what was pushed.
+
+    The board is pushed only when this work's code was, so it is never ahead of the code.
+    """
+    note_commit(cfg, task, progress["commit"])
+    commit_board(cfg, task, paths)
+    if not progress.get("pushed"):
+        print(f"not pushed: when you push, push the code first, then {cfg.workflow}")
+    elif not git_run(cfg.workflow, "remote")[1]:
+        print(f"not pushing the workflow: {cfg.workflow} has no remote")
+    else:
+        code, text = git_run(cfg.workflow, "push")
+        step("push the workflow", code, text)
+
+
+def unfinished(cfg: config.Config, task: str) -> dict | None:
+    """The record of a stopped finish or close whose worktree is gone, unless the task has a
+    worker again."""
+    progress = worker_linked.load(cfg, task)
+    if progress is None or Path(progress["worktree"]).exists():
+        return None
+    try:
+        return None if find_worker(cfg, task)[1].exists() else progress
+    except Stop:
+        return progress
+
+
+def complete(cfg: config.Config, task: str, name: str, progress: dict, delete_branch: bool) -> str:
+    """What a stopped finish or close left to do after the worktree was removed: its CI state."""
+    branch, wt = progress["branch"], Path(progress["worktree"])
+    print(f"{branch} is already merged and its worktree removed; doing what is left")
+    paths = board_paths(cfg)
+    delete_branch = delete_branch or progress.get("delete_branch") is True
+    if git_run(cfg.root, "rev-parse", "--verify", "-q", f"refs/heads/{branch}")[0]:
+        delete_branch = False  # done the last time
+    after_removal(cfg, branch, wt, delete_branch)
+    resource = progress.get("resource")
+    if resource:  # it may be closed already, and it must not hold up the board
+        try:
+            close_resource(launcher.resolve(cfg, wt), wt, name, resource)
+            resource_closed(cfg, progress)
+        except (Stop, adapter.AdapterError) as err:
+            print(f"note: {err}; close it yourself if it is still open")
+    settle_workflow(cfg, task, paths, progress)
+    return read_pushed(cfg, progress)
+
+
+def read_pushed(cfg: config.Config, progress: dict) -> str:
+    """The CI state of the pushed code, and the end of the record."""
+    state = ""
+    if progress.get("pushed"):
+        state = report_ci(cfg, [], progress.get("before", ""), progress["pushed"])
+    worker_linked.clear(cfg, progress["task"])
+    return state
+
+
+def pushed_paths(cfg: config.Config, before: str, sha: str = "HEAD") -> list[str] | None:
     """Paths the push changed since `before` (the upstream tip); None when that is unknown."""
     if not before:
         return None
-    code, text = git_run(cfg.root, "diff", "--name-only", before, "HEAD")
+    code, text = git_run(cfg.root, "diff", "--name-only", before, sha)
     return text.splitlines() if not code else None
 
 
@@ -321,15 +456,15 @@ def read_ci(cfg: config.Config, sha: str) -> tuple[str, str]:
         time.sleep(CI_POLL_SECONDS)
 
 
-def report_ci(cfg: config.Config, paths: list[str], before: str) -> str:
-    """Print the hosted CI result for the pushed commit; return the state.
+def report_ci(cfg: config.Config, paths: list[str], before: str, sha: str = "") -> str:
+    """Print the hosted CI result for the pushed commit (default HEAD); return the state.
 
     Skips the wait when the push touched only board, records or docs paths (integration.md).
     """
-    if docs_only(pushed_paths(cfg, before), paths):
+    if docs_only(pushed_paths(cfg, before, sha or "HEAD"), paths):
         print("ok: skipped the CI wait: the push touches only board, records or docs paths")
         return "skipped"
-    sha = git_run(cfg.root, "rev-parse", "HEAD")[1]
+    sha = sha or git_run(cfg.root, "rev-parse", "HEAD")[1]
     state, detail = read_ci(cfg, sha)
     if state == "passed":
         print(f"ok: CI passed for {sha[:12]} {detail}".rstrip(), flush=True)
@@ -345,12 +480,36 @@ def report_ci(cfg: config.Config, paths: list[str], before: str) -> str:
 def commit(cfg: config.Config, task: str) -> None:
     """`worker commit`: the board and records edits made after the close-out, nothing else."""
     task, _num, _name = parse_task(cfg, task)
+    need_workflow(cfg)
     if commit_board(cfg, task, board_paths(cfg), "Record {task}"):
         raise Stop("the tree is not clean: commit or revert the files named above")
 
 
+def need_workflow(cfg: config.Config) -> None:
+    """Stop before anything changes when the workflow repository cannot take the commits."""
+    problem = worker_linked.problem(cfg)
+    if problem:
+        raise Stop(problem)
+
+
+def start_progress(cfg: config.Config, task: str, branch: str) -> dict:
+    """The record of this close-out, with the code commit also in telemetry: harvest finds a merge
+    by the task id in its subject, and a linked project's has none."""
+    commit = worker_linked.shipped_in(cfg, branch)
+    step(
+        "telemetry outcome merged",
+        run_cli(cfg, "telemetry", "outcome", task, "merged", commit[:40]),  # it takes no longer id
+    )
+    return {"task": task, "branch": branch, "worktree": "", "commit": commit}
+
+
 def close(cfg: config.Config, task: str, delete_branch: bool = False) -> None:
     task, _num, name = parse_task(cfg, task)
+    need_workflow(cfg)
+    left = unfinished(cfg, task)
+    if left:
+        complete(cfg, task, name, left, delete_branch)
+        return
     branch, wt = find_worker(cfg, task)
     paths, selected = board_paths(cfg), worker_launcher(cfg, wt)
     worker_state.sync(cfg.root, wt)  # else commits only on a detached HEAD would look merged
@@ -360,12 +519,18 @@ def close(cfg: config.Config, task: str, delete_branch: bool = False) -> None:
     code, dirt = git_run(wt, "status", "--porcelain", worker_state.IGNORE)
     if dirt:
         raise Stop(f"the worker worktree is dirty: {dirt.splitlines()[0]}")
-    close_out(cfg, task, branch, wt, name, delete_branch, selected)
-    commit_board(cfg, task, paths)
+    progress = start_progress(cfg, task, branch) if cfg.linked else None
+    close_out(cfg, task, branch, wt, name, delete_branch, selected, progress)
+    if progress is None:
+        commit_board(cfg, task, paths)
+        return
+    settle_workflow(cfg, task, paths, progress)
+    worker_linked.clear(cfg, task)
 
 
-def keep_main_task_file(cfg: config.Config, task: str, unmerged: str) -> str:
-    """Resolve conflicts confined to task files in main's favor; return the paths still unmerged.
+def keep_main_task_file(where: Path, unmerged: str) -> str:
+    """Resolve conflicts confined to task files in main's favor, in the checkout `where` that merges
+    onto main; return the paths still unmerged.
 
     The coordinator owns task-file edits during a slice (delegation.md); a worker's note there
     is dropped from the merge (it stays on the branch) and the handoff carries the content. A
@@ -376,10 +541,10 @@ def keep_main_task_file(cfg: config.Config, task: str, unmerged: str) -> str:
     if not mine or len(mine) < len(paths):  # another file conflicts: leave the merge open
         return unmerged
     for path in mine:
-        step(f"keep main's {path}", git_run(cfg.root, "checkout", "--ours", "--", path)[0])
-        step(f"stage {path}", git_run(cfg.root, "add", "--", path)[0])
+        step(f"keep main's {path}", git_run(where, "checkout", "--ours", "--", path)[0])
+        step(f"stage {path}", git_run(where, "add", "--", path)[0])
         print(f"dropped the worker's edits to {path}: workers leave notes in the handoff")
-    code, text = git_run(cfg.root, "commit", "--no-edit")
+    code, text = git_run(where, "commit", "--no-edit")
     step("commit the merge", code, text)
     return ""
 
@@ -406,16 +571,17 @@ def check_changelog_record(cfg: config.Config, branch: str, reviewed: bool) -> N
     print(f"ok: {RECORD} change reviewed (--changelog-reviewed)", flush=True)
 
 
-def codex_uncommitted(wt: Path) -> str:
+def codex_uncommitted(cfg: config.Config, wt: Path) -> str:
     """Why finish waits on a Codex worktree: read the diff, then commit (delegation.md)."""
     git = f"git -C {shlex.quote(str(wt))}"
+    names = f". In the message, {worker_linked.NO_NAMES}" if cfg.linked else ""
     return (
         "the Codex worker left its changes uncommitted. First read the diff before anything runs "
         f"it: `{git} status --short -uall {worker_state.IGNORE}`, "
         f"`{git} diff HEAD {worker_state.IGNORE}` and every untracked file "
         "(.ravdo/docs/process/delegation.md, Outside diffs). Then commit: "
         f"`{git} add <the files you read>`, `{git} commit`, and rerun finish. Delete an untracked "
-        "`.aws` (the Codex sandbox's placeholder) rather than committing it"
+        f"`.aws` (the Codex sandbox's placeholder) rather than committing it{names}"
     )
 
 
@@ -423,6 +589,11 @@ def finish(
     cfg: config.Config, task: str, delete_branch: bool = False, changelog_reviewed: bool = False
 ) -> None:
     task, _num, name = parse_task(cfg, task)
+    need_workflow(cfg)
+    left = unfinished(cfg, task)
+    if left:
+        report_end(task, complete(cfg, task, name, left, delete_branch))
+        return
     branch, wt = find_worker(cfg, task)
     code, dirt = git_run(cfg.root, "status", "--porcelain", "--untracked-files=no")
     if dirt:
@@ -430,40 +601,45 @@ def finish(
     code, dirt = git_run(wt, "status", "--porcelain", worker_state.IGNORE)
     if dirt:
         if worker.is_codex_worktree(wt) and worker.dirty_entries(dirt):
-            raise Stop(codex_uncommitted(wt))
+            raise Stop(codex_uncommitted(cfg, wt))
         raise Stop(f"the worker worktree is dirty: {dirt.splitlines()[0]}")
     paths, selected = board_paths(cfg), worker_launcher(cfg, wt)
     worker_state.sync(cfg.root, wt)  # before anything reads the branch
     check_changelog_record(cfg, branch, changelog_reviewed)
 
-    code, text = git_run(cfg.root, "merge", "--no-ff", "--no-edit", branch)
-    unmerged = git_run(cfg.root, "diff", "--name-only", "--diff-filter=U")[1]
-    if unmerged:
-        unmerged = keep_main_task_file(cfg, task, unmerged)
-        code = code if unmerged else 0
-    if unmerged:
-        raise Stop(
-            f"unmerged paths after merging {branch} (resolve in the coordinator):\n{unmerged}"
-        )
-    step(f"merge --no-ff {branch}", code, text)
-    step("format", run_cli(cfg, "format"))
-    step("check --full", run_cli(cfg, "check", "--full"))
+    worker_land.land(cfg, task, branch, paths)
     step(
         "telemetry outcome check_full",
         run_cli(cfg, "telemetry", "outcome", task, "check_full", "true"),
     )
+    if cfg.linked:  # the code first: a stop in between leaves the board behind, never ahead
+        progress = start_progress(cfg, task, branch)
+        progress |= push_code(cfg)
+        close_out(cfg, task, branch, wt, name, delete_branch, selected, progress)
+        settle_workflow(cfg, task, paths, progress)
+        report_end(task, read_pushed(cfg, progress))
+        return
     close_out(cfg, task, branch, wt, name, delete_branch, selected)
     commit_board(cfg, task, paths)
-    state = ""
-    if cfg.get("policy", "push_after_integrate") is True:
-        before = git_run(cfg.root, "rev-parse", "--verify", "-q", "@{u}")[1]
-        code, text = git_run(cfg.root, "push")
-        step("push (policy.push_after_integrate)", code, text)
-        state = report_ci(cfg, paths, before)
-    else:
+    pushed = push_code(cfg)
+    report_end(task, report_ci(cfg, paths, pushed["before"]) if pushed else "")
+
+
+def push_code(cfg: config.Config) -> dict:
+    """Push the checked-out branch when the policy says so: its upstream `before` and the `pushed`
+    commit, or nothing."""
+    if cfg.get("policy", "push_after_integrate") is not True:
         print("not pushing: policy.push_after_integrate is not true")
+        return {}
+    before = git_run(cfg.root, "rev-parse", "--verify", "-q", "@{u}")[1]
+    code, text = git_run(cfg.root, "push")
+    step("push (policy.push_after_integrate)", code, text)
+    return {"before": before, "pushed": git_run(cfg.root, "rev-parse", "HEAD")[1]}
+
+
+def report_end(task: str, ci: str) -> None:
     print(LEFT.format(task=task))
-    if state == "failed":
+    if ci == "failed":
         raise Stop("the hosted CI run failed (see above)")
 
 
