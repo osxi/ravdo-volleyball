@@ -9,6 +9,10 @@
 3. Run `.ravdo/ravdo setup`. It installs gdtoolkit into `.venv/` and GdUnit4 into
    `addons/gdUnit4/` at pinned versions, and verifies the GdUnit4 checksum. Git ignores both.
 
+The first `.ravdo/ravdo` command in a new clone needs the network: it downloads the pinned version of
+the ravdo workflow into `.ravdo/` and verifies its checksum. Later clones on the same computer reuse
+that download.
+
 Playing the game needs only step 1: open the project in Godot and press Play.
 
 ## Commands
