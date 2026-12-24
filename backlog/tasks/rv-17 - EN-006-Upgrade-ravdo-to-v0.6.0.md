@@ -1,15 +1,15 @@
 ---
 id: RV-17
 title: '[EN-006] Upgrade ravdo to v0.6.0'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-24T22:08:38Z'
-updated_date: '2026-12-24T22:18:50Z'
+updated_date: '2026-12-24T22:22:32Z'
 field_updated_at:
-  status: '2026-12-24T22:15:56.447Z'
+  status: '2026-12-24T22:22:32.546Z'
   assignee: '2026-12-24T22:15:56.447Z'
-  content: '2026-12-24T22:18:50.707Z'
+  content: '2026-12-24T22:22:32.546Z'
 labels:
   - P2
   - size-S
@@ -29,6 +29,10 @@ workflow_history:
     status: In Progress
   - at: '2026-12-24T22:18:50Z'
     checked: {ac: [1, 2, 3, 4]}
+  - at: '2026-12-24T22:22:32Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [5]}
 ---
 
 ## Description
@@ -66,7 +70,7 @@ None needed for the upgrade. ADR-0001 (`docs/records/adr/0001-stack-and-layers.m
 - [x] #2 `check --full`, `smoke` and `shot` pass after the upgrade, and the pictures look the same as before
 - [x] #3 `CREDITS.md` names ravdo 0.6.0
 - [x] #4 Git tracks only ravdo's three pin files in `.ravdo/`, and setup and the full check pass in a fresh clone with an empty ravdo cache
-- [ ] #5 After an approved push, the check and publish-build jobs pass on main and the three README downloads still work
+- [x] #5 After an approved push, the check and publish-build jobs pass on main and the three README downloads still work
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -91,3 +95,9 @@ None needed for the upgrade. ADR-0001 (`docs/records/adr/0001-stack-and-layers.m
 - `tools/build.sh` built all three zips in a clone where no ravdo command had run, so the publish-build job needs nothing else from `.ravdo/`. The workflow file is unchanged.
 - Open: criterion 5 (push, both CI jobs, the README downloads).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The project is on ravdo 0.6.0 with a pinned framework: git tracks three files in .ravdo/ in place of 183. On 4b466b0 both CI jobs passed, with ravdo fetched from GitHub in the check job. The three README downloads work without a login and match GitHub's checksums. The Windows build has still never been started.
+<!-- SECTION:FINAL_SUMMARY:END -->
