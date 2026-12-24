@@ -3,7 +3,7 @@
 Rules for any AI agent or human working in ravdo-volleyball.
 
 <!-- ravdo:begin -->
-## Working agreements (managed by ravdo 0.5.1)
+## Working agreements (managed by ravdo 0.6.0)
 
 This block is owned by ravdo and replaced on `.ravdo/ravdo upgrade`. Put project rules outside it.
 Everything runs through `.ravdo/ravdo` (project settings: `ravdo.toml`).

@@ -25,8 +25,6 @@ from . import config, cpu_share, install, pinned, worker_state, worker_traces
 from .worker_state import Refused, git
 
 FRAMEWORK = Path(__file__).resolve().parents[2]
-SETUP_SECONDS = 900
-PREPARE_SECONDS = SETUP_SECONDS + 60
 LEFT_BEHIND_SECONDS = 600
 INSTALL = "install them, e.g. `sudo apt install bubblewrap socat`"
 OPT_OUT = (
@@ -409,7 +407,7 @@ def run_setup(cfg: config.Config, wt: Path) -> None:
     try:
         done = subprocess.run(
             argv, cwd=project, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True, check=False, timeout=SETUP_SECONDS,
+            stderr=subprocess.STDOUT, text=True, check=False, timeout=worker_state.SETUP_SECONDS,
         )  # fmt: skip
         why = "" if not done.returncode else f"exit {done.returncode}: {done.stdout.strip()[-300:]}"
     except (OSError, subprocess.SubprocessError) as err:

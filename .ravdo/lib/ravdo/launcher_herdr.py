@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import adapter, config, launcher, worker_sandbox
+from . import adapter, config, launcher
 
 READY = ("idle", "done")  # working: busy with something else; blocked: a dialog for the human
 EXIT_WAIT_SECONDS = 30
@@ -351,6 +351,8 @@ def running_agent(wt: Path, kind: str, start: str) -> dict:
 
 def check_sandboxed(pane: str, settings: Path, start: str) -> None:
     """The human may have started the agent by hand: read its real command line."""
+    from . import worker_sandbox  # here: it loads the installer, which no other verb needs
+
     info = herdr_json("pane", "process-info", "--pane", pane)["process_info"]
     running = [p.get("argv") or [] for p in info.get("foreground_processes", [])]
     if not any(worker_sandbox.started_with(argv, settings) for argv in running):

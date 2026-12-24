@@ -18,9 +18,11 @@ from . import (
     check_runner,
     cpu_share,
     docs_budget,
+    framework,
     gitattributes,
     hotspots,
     licensing,
+    modules,
     pinned,
     privacy_scan,
     records,
@@ -62,6 +64,8 @@ def quick_steps(cfg: Config) -> list[tuple[str, object]]:
     ]
     if cfg.linked:  # first: what does not belong in the code repository (ADR-0009 point 7)
         steps.insert(0, ("workflow", lambda: workflow.guard(cfg)))
+    elif framework.guarded(root):
+        steps.insert(0, ("framework", lambda: framework.guard(cfg)))
     changelog = cfg.get("project", "changelog", default=gitattributes.DEFAULT)
     guarded = cfg.get("check", "changelog_guard", default=True)  # false keeps the union rule
     if changelog != "" and guarded is not False:  # "" opts out of the union rule and the guard
@@ -101,6 +105,7 @@ def main(cfg: Config, args: list[str]) -> int:
         return check_conformance.main(cfg, args[1:])
     full, timeout, jobs = parse_args(args)
     limits = "--no-time-budgets" not in args
+    modules.load_all()  # a command that cannot start fails the check, not its first user
     return run(cfg, full=full, timeout=timeout, jobs=jobs, limits=limits)
 
 

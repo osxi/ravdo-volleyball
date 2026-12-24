@@ -43,8 +43,10 @@ from . import (
     adapter,
     board_backend,
     config,
+    install,
     launcher,
     monitor,
+    record_links,
     records_store,
     recordshape,
     worker,
@@ -285,9 +287,11 @@ def commit_board(
 
     The commit is limited to `paths` (`git commit --only`), so an unrelated edit or an already
     staged file stays out. Whatever remains dirty afterwards, in either repository, is named, not
-    committed, and returned.
+    committed, and returned. Record links are brought up to date and never committed.
     """
     home = cfg.workflow
+    untrack_links(home)
+    record_links.make(cfg, missing_only=False)
     paths = [p for p in paths if (home / p).exists()]  # git rejects a missing pathspec
     if not paths:  # an empty pathspec would mean the whole tree
         print("ok: no board or records paths exist; nothing to commit")
@@ -313,6 +317,19 @@ def commit_board(
     if rest:
         print(f"left uncommitted outside the board and records:\n{rest}")
     return rest
+
+
+def untrack_links(home: Path) -> None:
+    """Take out of git the record links that a merge by hand brought back. A commit of its own,
+    because `git commit --only` would add again what is still on disk."""
+    links = record_links.tracked(home)
+    if not links:
+        return
+    try:
+        install.commit(home, [], "Stop tracking the record links", links)
+    except install.Refused as err:
+        raise Stop(f"cannot take the record links out of git: {err}") from None
+    print(f"ok: took {len(links)} record links out of git; they stay on disk")
 
 
 def uncommitted(cfg: config.Config) -> str:

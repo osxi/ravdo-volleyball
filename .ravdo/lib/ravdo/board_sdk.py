@@ -24,7 +24,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import board_conformance, plugins
+from . import plugins
 
 STALE_LOCK_SECONDS = 60  # a lock dir older than this was left by a killed process
 PAYLOAD_VERBS = ("create", "records-sync", "init")
@@ -206,4 +206,6 @@ def serve(board_class: type, argv: list[str] | None = None) -> None:
 
 def conformance(path: str) -> int:
     """Run the conformance suite against the backend executable at `path`; the exit code."""
+    from . import board_conformance  # here: a board call does not need the suite
+
     return board_conformance.report(board_conformance.run(str(Path(path).resolve())))

@@ -1,5 +1,12 @@
 """Release version parsing and comparison (dotted integers, e.g. 0.12.3)."""
 
+from pathlib import Path
+
+
+def installed() -> str:
+    """The version of the framework that runs this."""
+    return (Path(__file__).resolve().parents[2] / "VERSION").read_text(encoding="utf-8").strip()
+
 
 def parse(version: str) -> tuple[int, ...]:
     try:

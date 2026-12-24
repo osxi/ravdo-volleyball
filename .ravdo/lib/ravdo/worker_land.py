@@ -27,7 +27,17 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
-from . import adapter, check, config, cpu_share, install, pinned, worker_finish, worker_linked
+from . import (
+    adapter,
+    check,
+    config,
+    cpu_share,
+    install,
+    pinned,
+    record_links,
+    worker_finish,
+    worker_linked,
+)
 from . import worker_state as state
 from .telemetry import store
 from .telemetry.settings import label
@@ -119,6 +129,8 @@ def bring_local_files(top: Path, dest: Path) -> None:
         info = path.lstat()
         if ".ravdo" in Path(rel).parts or rel in tracked:
             continue  # a pinned framework unpacks itself; the slice's own file wins
+        if record_links.is_link(path):
+            continue  # they fit the records here, not the slice's, and a check needs none
         if target.is_dir() and not target.is_symlink():
             continue  # the slice has a folder of that name
         if not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode)):
@@ -231,7 +243,11 @@ class Bench:
         how = ("merge", "--no-ff", "-m", f"Merge branch '{self.branch}'")  # HEAD has no name
         how = worker_linked.MERGE if self.main.linked else how
         code, text = git(self.top, *how, what)
+        merging = not git(self.top, "rev-parse", "-q", "--verify", "MERGE_HEAD")[0]
+        dropped = self.drop_links()
         unmerged = git(self.top, "diff", "--name-only", "--diff-filter=U")[1]
+        if dropped and not unmerged and (merging or not code):  # only links were in the way
+            code, text = self.commit_without_links(merging)
         if unmerged and not self.main.linked:  # a linked project's task files are not here
             unmerged = worker_finish.keep_main_task_file(self.top, unmerged)
             code = code if unmerged else 0
@@ -243,6 +259,18 @@ class Bench:
                 f"again:\n{unmerged}"
             )
         worker_finish.step(f"merge --no-ff {self.branch}", code, text)
+
+    def drop_links(self) -> bool:
+        """Remove the record links that the branch tracks, adds or renames: git ignores them, and
+        a branch from before that conflicts with their removal. True when there were any."""
+        links = [] if self.main.linked else record_links.tracked(self.project)
+        if links:
+            ask(self.project, "--literal-pathspecs", "rm", "-qf", "--ignore-unmatch", "--", *links)
+        return bool(links)
+
+    def commit_without_links(self, merging: bool = False) -> tuple[int, str]:
+        message = ("--no-edit",) if merging else ("-m", "Stop tracking the record links")
+        return git(self.top, "commit", "-q", *message)
 
     def follow(self, base: str, now: str) -> None:
         """Merge what is here onto the commit the base branch moved to.
@@ -310,6 +338,8 @@ class Bench:
 
     def full_check(self, base: str) -> str:
         """Prepare, format and check; returns the commit that passed."""
+        if self.drop_links():  # a merge made by hand
+            worker_finish.step("take the record links out", *self.commit_without_links())
         self.prepare()
         self.format()
         commit = ask(self.top, "rev-parse", "HEAD")

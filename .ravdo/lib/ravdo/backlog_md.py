@@ -8,6 +8,7 @@ RAVDO_BACKLOG_CLI (a command line) replaces `npx --yes backlog.md@<version>`, fo
 """
 
 import contextlib
+import errno
 import json
 import os
 import re
@@ -18,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import blocks, config, task_fields
+from . import blocks, config, record_links, task_fields
 from .taskshape import PRIORITIES, STATUSES, VERBS, roadmap_id
 
 NAME = "backlog-md"
@@ -346,43 +347,64 @@ def _wanted(root: Path, records: list[dict]) -> dict[Path, Path]:
     return out
 
 
-def records_sync(root: Path, records: list[dict], check: bool) -> dict:
-    """Relative symlinks to each record in backlog/decisions (ADR, CDR) or backlog/docs (CIR)."""
+def records_sync(root: Path, records: list[dict], check: bool, missing_only: bool = False) -> dict:
+    """Relative symlinks to each record in backlog/decisions (ADR, CDR) or backlog/docs (CIR).
+
+    Git ignores them (record_links.py), so a clone has none and a missing one is no problem. Only
+    links with ravdo's own names are changed or reported: a real file, or a link of the user's, is
+    left alone. With missing_only nothing that exists is touched, and a folder that cannot be
+    written is not mentioned."""
     wanted = _wanted(root, records)
-    folders = [root / f for f in sorted(set(LINK_DIRS.values()))]
+    found = [
+        path
+        for folder in record_links.FOLDERS
+        for path in sorted((root / folder).glob("*"))
+        if record_links.matches(path.relative_to(root).as_posix())
+    ]
     if check:
-        problems = [
-            f"missing Backlog link {link.relative_to(root).as_posix()} "
-            "(run: .ravdo/ravdo records sync)"
-            for link, target in wanted.items()
-            if not link.is_symlink() or link.resolve() != target.resolve()
-        ]
-        problems += [
-            f"stale Backlog link {link.relative_to(root).as_posix()} "
-            "(run: .ravdo/ravdo records sync)"
-            for folder in folders
-            if folder.is_dir()
-            for link in sorted(folder.glob("*"))
-            if link.is_symlink() and link not in wanted
-        ]
-        return {"problems": problems}
+        return {"problems": _link_problems(root, wanted, found)}
     changes = 0
-    for folder in folders:
-        for link in folder.glob("*") if folder.is_dir() else []:
-            if link.is_symlink() and link not in wanted:
-                link.unlink()
+    try:
+        for link in found:
+            if not missing_only and link.is_symlink() and link not in wanted:
+                link.unlink(missing_ok=True)
                 changes += 1
-    for link, target in wanted.items():
-        if link.is_symlink() and link.resolve() == target.resolve():
-            continue
-        link.parent.mkdir(parents=True, exist_ok=True)
-        if link.is_symlink() or link.exists():
-            link.unlink()
-        link.symlink_to(
-            Path(*[".."] * len(link.parent.relative_to(root).parts)) / target.relative_to(root)
-        )
-        changes += 1
+        for link, target in wanted.items():
+            if link.is_symlink():
+                if missing_only or link.resolve() == target.resolve():
+                    continue
+                link.unlink(missing_ok=True)
+            elif link.exists():
+                continue
+            link.parent.mkdir(parents=True, exist_ok=True)
+            up = Path(*[".."] * len(link.parent.relative_to(root).parts))
+            with contextlib.suppress(FileExistsError):  # another ravdo command made it just now
+                link.symlink_to(up / target.relative_to(root))
+                changes += 1
+    except OSError as error:
+        if error.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+            raise
+        if not missing_only:
+            print(f"ravdo: warning: record links not written: {error}", file=sys.stderr)
     return {"changes": changes}
+
+
+def _link_problems(root: Path, wanted: dict[Path, Path], found: list[Path]) -> list[str]:
+    fix = "(run: .ravdo/ravdo records sync)"
+    out = [
+        f"stale Backlog link {path.relative_to(root).as_posix()} {fix}"
+        for path in found
+        if path.is_symlink() and (path not in wanted or path.resolve() != wanted[path].resolve())
+    ]
+    files = [path.relative_to(root).as_posix() for path in found if not path.is_symlink()]
+    if files:  # one that git tracks is in no danger
+        known = record_links.git(root, "ls-files", "-z", "--", *record_links.FOLDERS).split("\0")
+        out += [
+            f"{name} has a name that ravdo keeps for its own links, so git ignores it; rename it"
+            for name in files
+            if name not in known
+        ]
+    return out
 
 
 def scaffold(root: Path, name: str, prefix: str) -> list[str]:
@@ -452,7 +474,8 @@ def handle(
             listed = _cli_run(cfg, ["config", "get", "types"])
             return 0, {"types": [t.strip() for t in listed.split(",") if t.strip()]}
         if verb == "records-sync":
-            return 0, records_sync(root, payload.get("records", []), "--check" in args)
+            rows, only = payload.get("records", []), "--missing" in args
+            return 0, records_sync(root, rows, "--check" in args, only)
         if verb == "init":
             return 0, {
                 "created": scaffold(root, payload.get("name", ""), payload.get("prefix", "AB"))

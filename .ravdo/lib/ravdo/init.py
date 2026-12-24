@@ -6,7 +6,7 @@ Self mode serves the ravdo repo itself; install.py installs into any other direc
 import sys
 from pathlib import Path
 
-from . import blocks, board_backend, config, gitattributes, presets, records
+from . import blocks, board_backend, config, gitattributes, presets, record_links, records
 
 FRAMEWORK = Path(__file__).resolve().parents[2]  # framework/ (or .ravdo/ resolved)
 REPO = FRAMEWORK.parent  # the ravdo repo, which holds scaffold/ (absent in installed projects)
@@ -31,7 +31,17 @@ STUB = (
 )
 # Ignore lines that say what the workflow holds: such a project keeps them out of the tracked
 # .gitignore and in .git/info/exclude (point 7).
-WORKFLOW_IGNORES = ("/telemetry/", "backlog/.roadmap-create.lock", "/.records.lock/")
+WORKFLOW_IGNORES = (
+    "/telemetry/",
+    "backlog/.roadmap-create.lock",
+    "/.records.lock/",
+    *record_links.IGNORES,
+)
+# The workflow repository's own ignore block, before the lines for the record links.
+WORKFLOW_IGNORE = (
+    "reports/\n/telemetry/\n*.local.*\n.env\n.env.*\n__pycache__/\n"
+    "/.records.lock/\nbacklog/.roadmap-create.lock\n"
+)
 
 
 def is_stub(data: bytes) -> bool:
@@ -40,13 +50,18 @@ def is_stub(data: bytes) -> bool:
 
 def ignore_lines(cfg: config.Config) -> str:
     """The lines of the .gitignore block."""
-    lines = template("gitignore.txt")
+    lines = template("gitignore.txt") + record_links.ignore_lines(cfg)
     return lines + "/.godot/\n" if presets.selected(cfg) == "godot" else lines
 
 
 def public_ignores(lines: str) -> str:
     """The .gitignore block of a project with a separate workflow repository."""
     return "".join(x for x in lines.splitlines(True) if x.rstrip() not in WORKFLOW_IGNORES)
+
+
+def workflow_ignores(cfg: config.Config) -> str:
+    """The .gitignore block of that workflow repository."""
+    return WORKFLOW_IGNORE + record_links.ignore_lines(cfg)
 
 
 def block_values(cfg: config.Config) -> dict[str, str]:
@@ -120,8 +135,8 @@ def apply_blocks(root: Path, cfg: config.Config, rules: str = "") -> list[str]:
     project's. CLAUDE.md is written only when [project] agents includes claude and it is not the
     same file as AGENTS.md; an existing one for a project that dropped claude is left as it is.
 
-    With a separate workflow repository AGENTS.md and CLAUDE.md are refreshed there, for the user
-    to commit, and `root` only gets the stubs it lacks."""
+    With a separate workflow repository AGENTS.md, CLAUDE.md and its own .gitignore block are
+    refreshed there, for the user to commit, and `root` only gets the stubs it lacks."""
     values = block_values(cfg)
     changed = []
     title = (
@@ -152,6 +167,8 @@ def apply_blocks(root: Path, cfg: config.Config, rules: str = "") -> list[str]:
         changed.append("CLAUDE.md")
     ignores = ignore_lines(cfg)
     if cfg.linked:
+        if blocks.upsert(home / ".gitignore", blocks.HASH, workflow_ignores(cfg)):
+            changed.append(".gitignore")
         if changed:
             print(f"ravdo: refreshed {', '.join(changed)} in {home}; commit it there")
         changed = []

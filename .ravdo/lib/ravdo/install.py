@@ -31,6 +31,7 @@ from . import (
     lock,
     plugins,
     presets,
+    record_links,
     records,
     tomlwrite,
 )
@@ -418,8 +419,14 @@ class Undo:
             self.attempt("tracked files", restore_tracked, self.target, self.before)
         new = new_files(self.target, self.before)
         if self.created is not None:  # a commit hook's own files stay
-            # Record views are ignored under ravdo's rules, so `created` never lists them.
-            new = [p for p in new if p in self.created or p.startswith("reports/records/")]
+            # Record views and links are ignored under ravdo's rules, so `created` never lists them.
+            new = [
+                p
+                for p in new
+                if p in self.created
+                or p.startswith("reports/records/")
+                or record_links.is_link(self.target / p)
+            ]
         for rel in new:
             self.attempt(rel, (self.target / rel).unlink)
 

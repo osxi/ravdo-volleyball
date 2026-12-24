@@ -1,1 +1,0 @@
-../../docs/records/cir/0002-first-playable-slice-with-generated-art-and-sound.md

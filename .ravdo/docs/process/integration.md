@@ -115,7 +115,7 @@ checkout, and removes it at the end, also after a failure. One finish runs at a 
   until it has landed, so a failed check of it is corrected there too. To start over, run
   `git worktree remove --force <path>`.
 - **What lands is what was checked.** Changes that `format` makes in tracked files are committed and
-  land with the merge. New files it makes, and changes `setup` makes in tracked files, are named and
+  land with the merge. Record links that the branch still tracks are left out. New files it makes, and changes `setup` makes in tracked files, are named and
   undone before the check. A check that changes a tracked file stops finish.
 
 Git leaves ignored files out of a new worktree. Each kind a check, `setup`, telemetry or `resume`
@@ -124,6 +124,7 @@ uses is handled:
 | Ignored in the main checkout | In the temporary worktree |
 | ---------------------------- | ------------------------- |
 | Single files: `*.local.*` (leak-check patterns), `.env`, a key file | Copied in, up to 10 MB each. The copied files are named, and so is a larger one that stays behind |
+| [Record links](records.md#links-in-the-backlogmd-cli) in `backlog/` | Not copied; a check passes without them |
 | Folders: `node_modules/`, `.venv/`, tool caches | Not copied, and named. `[commands].setup` must make what a check needs; when it fails, finish stops |
 | `.ravdo/` of a pinned framework | Unpacked from the user's cache, as for a worker |
 | `reports/check/` (logs, `result.json`) | Written there, then copied to the main checkout, also after a failure: `ravdo resume` reads it |

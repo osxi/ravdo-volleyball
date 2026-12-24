@@ -8,7 +8,9 @@ sync writes it). Canonical storage and its index remain entirely the store's res
 from . import board_backend
 
 
-def project(store, check: bool) -> dict:
+def project(store, check: bool, missing_only: bool = False) -> dict:
+    """Bring the board's views up to date, or `check` them. missing_only makes what is not there
+    and reads nothing else; only the bundled board knows it (record_links.make)."""
     root = store.home  # the board reads the paths from here too
     wanted, problems, changes = [], [], 0
     for rec in store.call("list")["records"]:
@@ -16,9 +18,12 @@ def project(store, check: bool) -> dict:
         if "path" in rec:
             view["path"] = rec["path"]
         else:
-            full = store.call("get", rec["id"])["record"]
             view["path"] = f"reports/records/{rec['id']}.md"
             path = root / view["path"]
+            if missing_only and path.is_file():
+                wanted.append(view)
+                continue
+            full = store.call("get", rec["id"])["record"]
             text = f"# {rec['title']}\n\nStatus: {rec['status']}\n\n{full['body']}"
             if check and not path.is_file():
                 pass  # gitignored and disposable: a fresh clone has none until sync
@@ -33,7 +38,9 @@ def project(store, check: bool) -> dict:
                     changes += 1
         wanted.append(view)
     result = board_backend.resolve(store.cfg).call(
-        "records-sync", *(["--check"] if check else []), payload={"records": wanted}
+        "records-sync",
+        *(["--check"] if check else ["--missing"] if missing_only else []),
+        payload={"records": wanted},
     )
     return (
         {"problems": problems + result["problems"]}

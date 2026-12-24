@@ -3,7 +3,7 @@
 import sys
 import tomllib
 
-from . import config, dispatch, plugins
+from . import config, dispatch, modules, plugins
 
 USAGE = """usage: ravdo <command> [args]
 
@@ -16,6 +16,7 @@ USAGE = """usage: ravdo <command> [args]
   init [dir] --self       set up the ravdo repo itself as a ravdo project
   workflow external <path> | internal
                           move the workflow to its own repository, or back (commits in both)
+  framework pin | commit  track only ravdo's version and checksum in git, or all of its files
   instructions            print AGENTS.md and CLAUDE.md, wherever the project keeps them
   upgrade [--check] [--to vX] [--from path|url] [--force] [--sync-agents]
                           move .ravdo/ to a newer release (refuses local edits);
@@ -90,7 +91,11 @@ def main(argv: list[str] | None = None) -> int:
     cfg, rc = load_config(cmd)
     if rc:
         return rc
-    result = dispatch.dispatch(cmd, rest, cfg)
+    try:
+        result = dispatch.dispatch(cmd, rest, cfg)
+    except modules.LoadError as err:
+        print(f"ravdo: {err}", file=sys.stderr)
+        return 1
     if result is None:
         print(
             f"ravdo: unknown command {cmd!r}: no built-in, no override and no ravdo-{cmd} in "

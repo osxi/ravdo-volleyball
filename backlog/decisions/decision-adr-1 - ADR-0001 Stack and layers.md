@@ -1,1 +1,0 @@
-../../docs/records/adr/0001-stack-and-layers.md

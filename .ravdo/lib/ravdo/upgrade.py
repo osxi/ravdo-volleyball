@@ -30,7 +30,9 @@ from . import (
     install,
     lock,
     migrations,
+    modules,
     pinned,
+    record_links,
     versions,
     worker_linked,
 )
@@ -133,7 +135,8 @@ def hand_over(cfg: config.Config, args: argparse.Namespace) -> int:
         ]
         cmd = [sys.executable, str(entry), "upgrade", "--label", label, *flags]
         # No bytecode in the release (it would mark its commit -dirty in the lock). The target
-        # replaces this .ravdo/, so nothing here may run after it returns.
+        # replaces this .ravdo/, so nothing here may run after it returns, or be loaded.
+        modules.load_all()
         env = {
             **os.environ,
             "PYTHONDONTWRITEBYTECODE": "1",
@@ -247,6 +250,29 @@ def drift(root: Path, recorded: dict[str, str]) -> list[str]:
     return sorted(p for p in set(now) | set(recorded) if now.get(p) != recorded.get(p))
 
 
+def leftovers(root: Path, differ: list[str]) -> list[str]:
+    """Those of the `differ`ing files that an earlier pin unpacked and nobody changed: ravdo's own,
+    of another version. They are there after a checkout of a commit that tracks the framework."""
+    if not (differ and (root / pinned.STAMP).is_file()):
+        return []
+    try:
+        left, _ = pinned.strays(root)
+    except Refused:  # not a repository
+        return []
+    return [path for path in differ if path in left]
+
+
+def refuse_untracked(root: Path) -> None:
+    """--force replaces edited files because git has their old content. It has none of a file that
+    it does not track, and an ignore rule can hide such a file from the check for a clean tree."""
+    if others := pinned.strays(root)[1]:
+        listing = "".join(f"\n  {p}" for p in others)
+        raise Refused(
+            f"git does not track these files, and an upgrade would lose them:{listing}\n"
+            "move them out of .ravdo/ (plugins go in .ravdo-plugins/)"
+        )
+
+
 def notes(old: str, new: str) -> list[str]:
     path = init.FRAMEWORK / "CHANGELOG.md"
     if not path.is_file():
@@ -312,6 +338,8 @@ def apply(cfg: config.Config, args: argparse.Namespace) -> int:
     else:
         pinned.ready(root)
     edited = [] if is_pinned else drift(root, recorded.get("files", {}))
+    left = leftovers(root, edited)
+    edited = [path for path in edited if path not in left]
     local = root / lock.LOCAL_PRICES
     local_before = price_data = local.read_bytes() if local.is_file() else None
     seed = ".ravdo/data/telemetry_prices.json"
@@ -327,8 +355,10 @@ def apply(cfg: config.Config, args: argparse.Namespace) -> int:
         if edited:
             print(f"ravdo: {managed_message(listing)}")
         print("\n\n".join(notes(old, new)) or "(no changelog entries)")
+        name_pin(cfg)
         next_step(args, label)
         return 0
+    pinned.refuse_stopped(root)
     if install.changed_paths(root):
         message = f"{root} has uncommitted changes; commit or stash them first{stopped_note(root)}"
         if edited:
@@ -336,6 +366,8 @@ def apply(cfg: config.Config, args: argparse.Namespace) -> int:
         raise Refused(message)
     if edited and not args.force:
         raise Refused(managed_message(listing))
+    if not is_pinned:
+        refuse_untracked(root)
     check_workflow(cfg)
     pin = new_pin(root) if is_pinned and (order or stuck) else None
     problem = init.block_problem(root, block_files(root, cfg))
@@ -349,6 +381,7 @@ def apply(cfg: config.Config, args: argparse.Namespace) -> int:
         message = f"Upgrade ravdo v{old} -> v{new}"
     head = install.head_commit(root)
     paths: list[str] = []  # what the commit holds, filled just before it
+    copied: list[str] = []  # `git status` leaves out a new one that an ignore rule matches
     with install.termination_raises() as ignore_termination:
         try:
             note_started(root, head)
@@ -356,21 +389,23 @@ def apply(cfg: config.Config, args: argparse.Namespace) -> int:
                 change_pin(cfg, pin, label)
             elif not is_pinned:
                 shutil.rmtree(root / ".ravdo")
-                install.copy_framework(root, cfg.get("project", "agents"))
+                copied += install.copy_framework(root, cfg.get("project", "agents"))
                 if price_data is not None:
                     local.parent.mkdir(parents=True, exist_ok=True)
                     local.write_bytes(price_data)
             init.apply_blocks(root, cfg)
             drop_claude_block(root, cfg)
+            links = untracked_links(cfg)
             try:
                 applied = migrations.run(cfg.workflow, old, new, root)
             except Exception as err:
                 raise Refused(f"migration failed: {err}") from None
             if not is_pinned:
                 lock.write(root, new, label, lock.source_commit(init.REPO))
-            paths += sorted(install.changed_paths(root))
+            new_files = untracked(root, copied)
+            paths += sorted({*install.changed_paths(root), *links, *new_files})
             if paths or not is_pinned:  # --sync-agents may have nothing to do in the code
-                commit_with_repair(root, paths, message)
+                commit_with_repair(root, paths, message, links)
             marker_path(root).unlink(missing_ok=True)
         except (KeyboardInterrupt, install.Terminated) as err:
             ignore_termination()
@@ -399,7 +434,22 @@ def apply(cfg: config.Config, args: argparse.Namespace) -> int:
     print(f"ravdo: upgraded v{old} -> v{new} ({len(paths)} files, commit '{message}')")
     if pin and "commit" in pin.pin:
         print(f"ravdo: {pin.note}")
+    name_pin(cfg)
     return 0
+
+
+def name_pin(cfg: config.Config) -> None:
+    """An upgrade never switches between a committed and a pinned framework (ADR-0011)."""
+    if not cfg.linked and not pinned.is_pinned(cfg.root):
+        print(
+            "ravdo: git tracks all of ravdo's files here; `.ravdo/ravdo framework pin` keeps only "
+            "their version and checksum in git"
+        )
+
+
+def untracked(root: Path, paths: list[str]) -> list[str]:
+    known = set(install.git(root, "ls-files", "-z", "--", pinned.FOLDER).stdout.split("\0"))
+    return [path for path in paths if path not in known]
 
 
 def report_stop(
@@ -511,11 +561,23 @@ def restore_command(root: Path) -> str:
     return " && ".join(shlex.join(step) for step in steps)
 
 
-def commit_with_repair(root: Path, paths: list[str], message: str) -> None:
-    """Keep a completed commit and name the index repair if its final update fails."""
+def untracked_links(cfg: config.Config) -> list[str]:
+    """The record links that git still tracks: the upgrade commit takes them out and leaves them on
+    disk. The user commits in a separate workflow repository, so only its index changes."""
+    links = record_links.tracked(cfg.workflow)
+    if links and cfg.linked:
+        gone = "\0".join(links)
+        install.git(cfg.workflow, "update-index", "--force-remove", "-z", "--stdin", data=gone)
+        return []
+    return links
+
+
+def commit_with_repair(root: Path, paths: list[str], message: str, untrack: list[str]) -> None:
+    """Commit `paths`, of which `untrack` leave the repository and stay on disk. Keep a completed
+    commit and name the index repair if its final update fails."""
     before = install.head_commit(root)
     try:
-        install.commit(root, paths, message)
+        install.commit(root, paths, message, untrack)
     except Exception:
         if install.head_commit(root) != before:
             print("ravdo: the commit was made and is kept", file=sys.stderr)

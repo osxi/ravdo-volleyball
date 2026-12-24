@@ -1,14 +1,15 @@
-"""The pinned framework of a project with a separate workflow repository (ADR-0009 point 8).
+"""The pinned framework of a project (ADR-0009 point 8, ADR-0011).
 
 The entry file (`framework/ravdo`) fetches, checks and unpacks a pinned release, because it runs
 before anything here exists. This module loads it for the commands that make, change or drop a pin:
-`workflow external|internal`, `init --workflow`, `upgrade` and `worker prepare`.
+`framework pin|commit`, `workflow external`, `init --workflow`, `upgrade` and `worker prepare`.
 """
 
 import contextlib
 import importlib.machinery
 import importlib.util
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -39,6 +40,11 @@ IGNORE = f"{FOLDER}/{entry.IGNORE}"
 STAMP = f"{FOLDER}/{entry.STAMP}"
 LOCK = f"{FOLDER}/{entry.LOCK}"
 TRACKED = (IGNORE, PIN, f"{FOLDER}/{entry.ENTRY}")
+# In the git directory while `framework pin|commit` runs (framework.py), and set for the hooks of
+# its commit, which may run `check`.
+SWITCH, SWITCHING = "ravdo-framework-switch", "RAVDO_FRAMEWORK_SWITCH"
+# What removes the files of other ravdo versions from a commit that tracks the framework.
+CLEAR = "git clean -fdxq -e telemetry_prices.local.json -- .ravdo"
 # Every spelling of the public address. It is the default, so ravdo never stores it as a setting.
 PUBLIC = re.compile(r"(https://|(ssh://)?git@)github\.com[:/]osxi/ravdo(\.git)?/?", re.I)
 
@@ -96,6 +102,84 @@ def notice(root: Path) -> str:
     return f"ravdo is pinned to {title(root)} from {shown(source(root))}, not to a release"
 
 
+def switch_marker(root: Path) -> Path:
+    done = install.git(root, "rev-parse", "--absolute-git-dir")
+    return Path(done.stdout.strip()) / SWITCH
+
+
+def committed_pin(root: Path) -> list[str]:
+    """Which of the pin and the ignore file HEAD has."""
+    names = install.git(root, "ls-tree", "--name-only", "HEAD", PIN, IGNORE, check=False)
+    return names.stdout.splitlines()
+
+
+def half_switched(root: Path) -> bool:
+    """Whether the disk or the index is not as HEAD has the framework, or a stamp is left where
+    HEAD has no pin. Only asked while there is a marker: older commits leave stamps too."""
+    known = committed_pin(root)
+    if any(os.path.lexists(root / rel) != (rel in known) for rel in (PIN, IGNORE)):
+        return True
+    if PIN not in known and (root / STAMP).is_file():
+        return True
+    index = ("diff", "--cached", "--quiet", "HEAD", "--", FOLDER)
+    return install.git(root, *index, check=False).returncode != 0
+
+
+def stopped_switch(root: Path) -> dict | None:
+    """What a `framework pin|commit` that was killed noted, while something is left of it. A marker
+    with nothing left is removed: the switch had not begun, or git put everything back."""
+    if os.environ.get(SWITCHING):
+        return None
+    try:
+        path = switch_marker(root)
+        noted = json.loads(path.read_text(encoding="utf-8"))
+        if half_switched(root):
+            return noted
+        path.unlink()
+    except (OSError, ValueError, install.Refused):  # no marker, or no repository
+        pass
+    return None
+
+
+def stopped_text(root: Path) -> str:
+    """How to finish or undo a switch that was killed; "" when there is none."""
+    noted = stopped_switch(root)
+    if noted is None:
+        return ""
+    to = noted["to"]
+    back = "commit" if to == "pin" else "pin"
+    committed = (PIN in committed_pin(root)) == (to == "pin")
+    when, way = ("after", "makes a new commit that goes") if committed else ("before", "takes it")
+    return (
+        f"`ravdo framework {to}` was stopped {when} its commit. `.ravdo/ravdo framework {to}` "
+        f"finishes it; `.ravdo/ravdo framework {back}` {way} back"
+    )
+
+
+def refuse_stopped(root: Path) -> None:
+    if text := stopped_text(root):
+        raise install.Refused(text)
+
+
+def strays(root: Path) -> tuple[list[str], list[str]]:
+    """The files in the `.ravdo/` of a committed framework that git does not track: (unchanged ones
+    that a pin unpacked, all others). The line of entry.hide() keeps both out of `git status`. A
+    file that is as lock.json has it is neither: it belongs to the install, and an ignore rule kept
+    it out of the commit."""
+    listed = set(install.git(root, "ls-files", "-z", "--", FOLDER).stdout.split("\0"))
+    then = entry.stamped(root / FOLDER) or {}
+    left, others = [], []
+    for rel, what in sorted(entry.entries(root / FOLDER).items()):
+        if f"{FOLDER}/{rel}" not in listed:
+            (left if then.get(rel) == what else others).append(f"{FOLDER}/{rel}")
+    if left or others:
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            files = json.loads((root / lock.PATH).read_bytes())["files"]
+            own = {rel for rel in (*left, *others) if files.get(rel) == lock.digest(root / rel)}
+            return [p for p in left if p not in own], [p for p in others if p not in own]
+    return left, others
+
+
 def refuse_edits(root: Path) -> None:
     with refusing():
         entry.refuse_edits(root / FOLDER)
@@ -136,14 +220,17 @@ def differences(mine: dict, theirs: dict) -> list[str]:
     )
 
 
-def pin_for(framework: Path, version: str, commit: str, origin: str, named: bool) -> dict:
+def pin_for(
+    framework: Path, version: str, commit: str, origin: str, named: bool, left: tuple = ()
+) -> dict:
     """The pin for an installed framework, made only after `origin` served the same files: the
     release's tag, else the commit it was installed from, which needs a source that the user
-    named. The release is in the cache then."""
+    named. The release is in the cache then. The files in `left` are not part of the install."""
     if not re.fullmatch(entry.SHAPES["version"], version):
         raise install.Refused(f"{version!r} is not a release version, so it cannot be pinned")
     commit = commit if re.fullmatch(entry.SHAPES["commit"], commit) else ""
     mine, problems = entry.entries(framework), []
+    mine = {rel: what for rel, what in mine.items() if f"{FOLDER}/{rel}" not in left}
     for ref in filter(None, ("tag", commit)):
         if ref == commit and not named:
             value = address(origin)
@@ -196,7 +283,9 @@ class Plan:
         return entry.manifest(entry.entries(self.tree)).encode("utf-8", "surrogateescape")
 
 
-def plan(root: Path | None, framework: Path, version: str, commit: str, fallback: str) -> Plan:
+def plan(
+    root: Path | None, framework: Path, version: str, commit: str, fallback: str, left: tuple = ()
+) -> Plan:
     """The plan to pin `framework` in the project at `root` (None before it is a repository). Its
     source is the configured one, else `fallback`, which is then stored for this clone."""
     with refusing():
@@ -206,7 +295,7 @@ def plan(root: Path | None, framework: Path, version: str, commit: str, fallback
         fallback = entry.PUBLIC
     setting = "" if chosen or fallback == entry.PUBLIC else fallback
     chosen = chosen or fallback
-    pin = pin_for(framework, version, commit, chosen, named)
+    pin = pin_for(framework, version, commit, chosen, named, left)
     note = ""
     if "commit" in pin:
         value = address(chosen)
@@ -224,8 +313,9 @@ def plan(root: Path | None, framework: Path, version: str, commit: str, fallback
 
 
 def plan_installed(root: Path) -> Plan | None:
-    """The plan for the framework committed in `root`; None when `.ravdo` is only a link."""
-    if (root / FOLDER).is_symlink():
+    """The plan for the framework committed in `root`; None when `.ravdo` is only a link, or when
+    the project has a pin already, which stays as it is and needs no source."""
+    if (root / FOLDER).is_symlink() or is_pinned(root):
         return None
     try:
         recorded = json.loads((root / lock.PATH).read_text(encoding="utf-8"))
@@ -234,7 +324,8 @@ def plan_installed(root: Path) -> Plan | None:
     except (OSError, ValueError, KeyError, AttributeError, TypeError) as err:
         raise install.Refused(f"cannot read {lock.PATH}: {err!r}") from None
     fallback = entry.PUBLIC if origin == lock.LOCAL else origin
-    return plan(root, root / FOLDER, version, commit, fallback)
+    left = tuple(strays(root)[0])  # of another version; put_pin() removes them
+    return plan(root, root / FOLDER, version, commit, fallback, left)
 
 
 def lock_text(root: Path, version: str, origin: str, commit: str, agents: list[str]) -> str:

@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import adapter, config, plugins, worker_sandbox, worker_state
+from . import adapter, config, plugins, worker_state
 
 HERDR, HEADLESS = "herdr", "headless"
 BUNDLED = (HERDR, HEADLESS)
@@ -152,7 +152,7 @@ class Launcher(adapter.Adapter):
         if bad or (verb in OPTIONAL_VERBS and args):
             raise self.fail(verb, bad or f"{verb} takes no arguments", "invalid-input")
         if verb == "launch" and payload.get("prepare"):  # it runs the project's setup
-            self.timeout = TIMEOUT + worker_sandbox.PREPARE_SECONDS
+            self.timeout = TIMEOUT + worker_state.PREPARE_SECONDS
         out = super().call(verb, *args, payload=payload)
         if verb in OPTIONAL_VERBS and any(out[key] is False for key in RESULTS[verb]):
             raise self.fail(verb, f"{verb} was not {'/'.join(RESULTS[verb])}")
@@ -228,7 +228,7 @@ def run_prepare(cfg, req, wt: Path) -> None:
         capture_output=True,
         text=True,
         check=False,
-        timeout=worker_sandbox.PREPARE_SECONDS,
+        timeout=worker_state.PREPARE_SECONDS,
     )
     said = done.stderr.strip()
     if done.returncode:

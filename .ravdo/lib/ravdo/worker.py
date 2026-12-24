@@ -19,6 +19,7 @@ from . import (
     board_backend,
     config,
     launcher,
+    modules,
     monitor,
     notifier,
     open_questions,
@@ -606,6 +607,7 @@ def main(cfg: config.Config, args: list[str]) -> int:
         from . import launcher_conformance
 
         return launcher_conformance.main(cfg, args[1:])
+    modules.load_all()  # `finish` lands other versions of these files, and `watch` runs for hours
     if args[:1] == ["finish"]:
         from . import worker_finish
 

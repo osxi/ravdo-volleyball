@@ -1,1 +1,0 @@
-../../docs/records/cdr/0001-allow-regex-as-a-development-only-dependency.md

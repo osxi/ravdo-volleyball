@@ -49,7 +49,7 @@ on the human, not while the worker can still gather evidence. Never claim `lane-
 4. Finalize the status change in one coordinator step: update both status fields together to
    `accepted` or `rejected`, then run `.ravdo/ravdo records sync --check`. This refreshes the
    records index and board links and validates the result; fix any reported problems before
-   committing the record and generated changes together. Workers should not need to repair
+   committing the record and the index together (git ignores the links). Workers should not need to repair
    the index in their implementation slices. Use the same command after later status changes
    to `superseded` or `deprecated`. At acceptance, immediately
    file any implementation or investigation follow-up tasks with acceptance criteria and a

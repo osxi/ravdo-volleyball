@@ -41,11 +41,30 @@ heading in the draft is dropped before seeding; the store supplies the numbered 
 `records check` runs inside `check`
 and `records sync` rebuilds the index and the Backlog links. After editing a record's status,
 use `.ravdo/ravdo records sync --check` to rebuild and validate in one command; commit the
-record and generated changes together. Accepted records are authoritative:
+record and the index together (git ignores the links). Accepted records are authoritative:
 supersede (new record + `superseded by ADR-NNNN` in the old one), never rewrite. Never fabricate
 verification. Workers say in their handoff whether a CIR is needed and draft it; the coordinator
 numbers and commits it with `## Integration notes (coordinator)`. `--from-handoff` refuses a draft
 that says `Not needed`.
+
+## Links in the Backlog.md CLI
+
+The bundled board shows each record through a symbolic link in `backlog/decisions/` (ADR, CDR) or
+`backlog/docs/` (CIR). The links are made locally and git does not track them:
+
+- **Making them.** `ravdo backlog` and `ravdo doctor` first make the ones that are missing, without a
+  message; `records sync`, `worker finish`, `close` and `commit` also correct stale ones. A clone, a new
+  worktree or a pull therefore needs no step. Where the board can only be read, as for some
+  sandboxed workers, nothing is made and nothing fails.
+- **Checking them.** `records check` passes when links are missing. It fails on a stale one: a link to
+  the wrong file, or to a record that is gone. `records sync` corrects it.
+- **Your own files** in these folders stay visible to git. The managed `.gitignore` block names only
+  `decision-adr-N - *.md`, `decision-cdr-N - *.md` and `doc-cir-N - *.md`; Backlog.md calls its own
+  files `decision-N` and `doc-N`. Do not use ravdo's three names for a file: git would ignore it, so
+  `records check` fails and asks you to rename it. One that git already tracks stays tracked.
+- **Older branches.** `upgrade` takes the links out of git. A branch from before that can bring some
+  back: `worker finish` leaves them out of the merge, and after a merge by hand `worker commit` or
+  `close` takes them out again.
 
 ## Selecting a store
 
@@ -95,7 +114,7 @@ and unknown verbs fail without mutation. Non-idempotent writes are never retried
 need only return metadata and body: the host builds disposable board copies in
 `reports/records/`, then uses the board's existing `records-sync` contract. These copies are
 generated views, not canonical records. `sync` converges the store index and board views;
-`check` reports staleness without repairing it; a missing view is not stale, so a fresh clone passes `check` before `sync`. The board schema is unchanged. Proposed
+`check` reports staleness without repairing it; a missing view or link is not stale, so a fresh clone passes `check` before `sync`. The board schema is unchanged. Proposed
 decisions appear in `ready` by metadata, even when no local canonical file exists.
 
 The bundled implementation keeps existing filenames, frontmatter, index text and tracker
@@ -107,5 +126,13 @@ the store's layout. No new dependencies are required.
 
 ## Known limitations
 
+- After a pull or checkout that renames or removes a record, its old link is stale and `check` fails
+  until `.ravdo/ravdo records sync`.
+- `worker refresh` rebases without leaving links out. When a branch from before the upgrade renamed a
+  record's link, it reports a conflict and undoes the rebase. `worker finish` can still merge that
+  branch; to refresh it, rebase by hand in its worktree and `git rm` the link when git stops.
+- Changing `[board] backend` to `backlog-md` in an installed project does not add the ignore lines
+  until the next `upgrade` (or `upgrade --sync-agents`). Until then only `records sync` makes links,
+  and git shows them as new.
 - The spelling check skips `docs/records` and `backlog` by name. Records a store keeps elsewhere are
   checked like any other file.

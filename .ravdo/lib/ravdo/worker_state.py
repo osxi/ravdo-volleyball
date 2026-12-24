@@ -27,6 +27,9 @@ IGNORE = "--ignore-submodules=dirty"
 # libgit2 finds no repository with ".", and Claude Code 2.1.357 moves "../.git" away.
 HELD = b"./.\n"
 KEYS = ("task", "branch", "worktree", "tip")
+# How long the project's setup may take in a new worktree, and all of `ravdo worker prepare`.
+SETUP_SECONDS = 900
+PREPARE_SECONDS = SETUP_SECONDS + 60
 
 
 class Refused(Exception):

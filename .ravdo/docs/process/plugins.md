@@ -90,7 +90,7 @@ the code checkout is not on its base branch, a worker record or another worktree
 `worker finish` or `close` stopped before its end (`reports/finish/`; run `worker finish <ID>`
 again), or a file would be overwritten. It commits in both repositories, and a switch that fails
 puts both back. Git history keeps the old copies; ravdo never rewrites it. The workflow folder's
-ignore lines go in its `.gitignore`; the code repository's go in `.git/info/exclude`, and its
+ignore lines, with those for the record links, go in its `.gitignore`, which `upgrade` refreshes; the code repository's go in `.git/info/exclude`, and its
 `.gitignore` block loses the lines that name workflow files.
 
 With a link, `ravdo check` starts with a `workflow` step. It fails on a workflow file that is
@@ -108,7 +108,10 @@ How a wave runs across the two repositories is in
 
 ### Pinned framework
 
-After a switch, or `init --workflow`, git tracks three files in the code repository's `.ravdo/`: the
+Any project can pin the framework (ADR-0011): `ravdo framework pin` replaces the committed files with
+a pin in one commit, and `ravdo framework commit` commits the unpacked files again, without a network.
+A project with a separate workflow folder has a pin after `workflow external` or `init --workflow`,
+and `workflow internal` keeps it. Git then tracks three files in the code repository's `.ravdo/`: the
 command `ravdo`, `pin.json` and `.gitignore`. The pin holds the version and a sha256 over all files of
 that release, and a commit when the release's tag does not have the installed files. The first command
 in a checkout fetches the release with git, checks it and unpacks it beside the three, so every path
@@ -133,10 +136,28 @@ Such a pin is written only when its source is named, and then ravdo says what ea
 set. The fetch, `check` and `doctor` name the commit. The guide says what naming the public address
 means and how to review a changed pin.
 
-`ravdo upgrade` commits the new pin. Migrations, instructions and `.ravdo/lock.json`, which
-`workflow internal` needs, change in the workflow folder, for you to commit; it must be clean before.
-A project linked by hand keeps its committed framework; run `workflow internal`, then `external`, to
-pin it.
+`ravdo upgrade` commits the new pin; it never switches between the two kinds. With a separate workflow
+folder, migrations, instructions and `.ravdo/lock.json` change there, for you to commit; it must be
+clean before. A project linked by hand keeps its committed framework; run `workflow internal`, then
+`external`, to pin it.
+
+**Switching** refuses what `workflow external` refuses, and an installed framework that its source
+does not serve. A framework file that you edited is never replaced. An error, Ctrl-C or SIGTERM puts
+everything back. A switch that was killed leaves a marker in the git directory: `check`, `doctor`,
+`upgrade` and `workflow` name it, the same command finishes the switch, and the other one undoes it.
+`.ravdo/ravdo` runs in every state between.
+
+`ravdo check` starts with a `framework` step in a pinned project (with a separate workflow folder, the
+`workflow` step does the same). It fails on a framework file that git tracks, on a pin, ignore file or
+command that it does not track, and on a missing or changed `.ravdo/.gitignore`.
+
+Beside a pin, `.ravdo/lock.json` is an ignored local file. It keeps the source commit for
+`framework commit`; another clone reads it from git history.
+
+Unpacking adds `/.ravdo/*` to `.git/info/exclude`, for all worktrees of the clone. Older commits have
+no ignore file in `.ravdo/`, and without that line git stops at the unpacked files when it moves
+between them. `ravdo upgrade` commits all framework files in spite of it, and refuses, with `--force`
+too, when `.ravdo/` has a file that git does not track and that is not as `lock.json` has it.
 
 ## Writing one
 
@@ -204,7 +225,7 @@ protocol 1, a `name`, a `verbs` list holding every verb below that is not marked
 | `snapshot` (optional) | | `{"tasks", "milestones", "problems"}`: `list`, `milestones` and `validate` in one call; `ready` asks for it first and falls back to the three verbs when it fails |
 | `milestones` | | `{"milestones": [{"id", "title"}]}` |
 | `types` (optional) | | `{"types": [text, ...]}`: the configured task types; `followups` validates every item against this list before creating any tasks |
-| `records-sync [--check]` | `{"records": [{"kind", "id", "number", "title", "path"}]}` | `{"changes": n}`, or with `--check` `{"problems": [text]}` |
+| `records-sync [--check]` | `{"records": [{"kind", "id", "number", "title", "path"}]}` | `{"changes": n}`, or with `--check` `{"problems": [text]}`. Files it writes are the backend's own: ravdo ignores and untracks only the [links of the bundled board](records.md#links-in-the-backlogmd-cli) |
 | `init` (optional) | `{"name", "prefix"}` | `{"created": [path]}`: the backend's own scaffold |
 | `cli <args>` (when `passthrough`) | | not JSON: serves `ravdo backlog <args>` directly |
 
@@ -279,8 +300,15 @@ plugin directories the name must be exactly `ravdo-<cmd>` (no extension); on `PA
 - Pinned framework: Python's bytecode caches (`__pycache__`) in `.ravdo/` are not checked.
 - Pinned framework: the file system must keep the executable bit, or the checksum never matches.
 - Pinned framework: git leaves the unpacked files in place when it moves to a commit with a committed
-  framework. Files that commit lacks, such as another agent's worker file, then show as untracked.
-  `rm -r .ravdo && git restore .ravdo` clears them.
+  framework. `doctor` reports the files that commit lacks, such as another agent's worker file;
+  `git clean -fdxq -e telemetry_prices.local.json -- .ravdo` clears them.
+- Pinned framework: a file you add to a committed `.ravdo/` and never commit is removed by the first
+  command after you pull a pin, when this clone never had one before.
+- Pinned framework: after an upgrade, `framework commit` in a clone that did not run that upgrade
+  leaves `source_commit` in the lock empty.
+- Pinned framework: a read-only checkout runs only when it is unpacked already.
+- Pinned framework: commits pinned to 0.5.x have a command that does not write the line in
+  `.git/info/exclude`. A clone gets it when it first unpacks a later version.
 - Separate workflow folder: a switch killed outright (SIGKILL, power loss) is not undone. Look at
   `git status`, `git log` and `git config ravdo.workflow` before you run it again.
 - Separate workflow folder: the link is per repository, so two ravdo projects in one repository share

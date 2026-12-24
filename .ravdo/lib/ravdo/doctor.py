@@ -21,6 +21,7 @@ from . import (
     plugins,
     preset_tools,
     presets,
+    record_links,
     records_store,
     release,
 )
@@ -36,6 +37,7 @@ def main(
     parser.add_argument("--offline", action="store_true", help="skip the newer-release check")
     offline = parser.parse_args(args or []).offline
     bad = 0
+    record_links.make(cfg)
 
     def line(ok: bool, text: str, required: bool = True) -> None:
         nonlocal bad

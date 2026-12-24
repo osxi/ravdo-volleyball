@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ravdo entry point: runs the package next to this file (symlinks resolved).
 
-In a project with a separate workflow repository (ADR-0009 point 8) git tracks only this file, an
+In a project that pins the framework (ADR-0009 point 8, ADR-0011) git tracks only this file, an
 ignore file and `pin.json` in `.ravdo/`. Then the rest of the pinned version is fetched with git
 once per user, kept in a cache and unpacked here, and nothing runs unless it matches the pin.
 Without a pin none of that is used. lib/ravdo/pinned.py loads this file for the same functions.
@@ -49,6 +49,7 @@ SHAPES = {
     "commit": r"[0-9a-f]{40}",
 }
 FETCH_SECONDS = 600
+HIDE_NOTE = "# ravdo: git may replace unpacked files when it checks out a commit that tracks them"
 # Set while a git hook runs; they would point the git calls here at the project's repository.
 GIT_PLACES = (
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
@@ -104,9 +105,13 @@ def checksum(found):
 def read_pin(folder):
     """The pin, checked: its values become a path and git arguments, and any branch can set them."""
     path = folder / PIN
+    text = ""
     try:
-        pin = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        pin = json.loads(text)
     except (OSError, ValueError) as err:
+        if re.search(r"^<{7}", text, re.M):
+            raise PinError(conflict(path)) from None
         raise PinError(f"cannot read {path}: {err}") from None
     good = isinstance(pin, dict) and "version" in pin and "sha256" in pin
     if not good or not all(
@@ -115,6 +120,19 @@ def read_pin(folder):
     ):
         raise PinError(f"{path} is not a valid pin; restore it with git")
     return pin
+
+
+def conflict(path):
+    """How to solve a merge conflict in the pin: both files of one side, since the checksum covers
+    the entry file too."""
+    files = f".ravdo/{PIN} .ravdo/{ENTRY}"
+    return (
+        f"{path} has a merge conflict: two versions of ravdo were pinned. Take one side's pin and "
+        f"entry file together, in {path.parent.parent}\n"
+        f"- the other branch's: git checkout MERGE_HEAD -- {files}\n"
+        f"- this branch's:      git checkout HEAD -- {files}\n"
+        "In a rebase the other side is REBASE_HEAD. The newer version is the usual choice"
+    )
 
 
 def title(pin):
@@ -337,18 +355,26 @@ def release(pin, origin):
 # --- unpacking ---
 
 
-def edited(folder):
-    """The unpacked files that were changed or added since. A missing one is not an edit: git
-    removes them when it switches to a commit that tracks the framework and back."""
+def stamped(folder):
+    """What was unpacked last, as entries() has it; None without a stamp."""
     try:
         text = (folder / STAMP).read_text(encoding="utf-8", errors="surrogateescape")
     except OSError:
-        return []
+        return None
     then = {}
     for line in text.splitlines():
         digest, _, rest = line.partition(" ")
         bit, _, rel = rest.partition(" ")
         then[rel] = f"{digest} {bit}"
+    return then
+
+
+def edited(folder):
+    """The unpacked files that were changed or added since. A missing one is not an edit: git
+    removes them when it switches to a commit that tracks the framework and back."""
+    then = stamped(folder)
+    if then is None:
+        return []
     # The entry file is tracked: git brings a new one together with a new pin.
     return sorted(r for r, what in entries(folder).items() if r != ENTRY and then.get(r) != what)
 
@@ -375,6 +401,35 @@ def sync(tree, folder):
     partial = folder / (STAMP + ".partial")
     partial.write_text(manifest(new), encoding="utf-8", errors="surrogateescape")
     os.replace(str(partial), str(stamp))
+
+
+def exclude_file(folder):
+    """info/exclude of the repository `folder` is in, shared by its worktrees; None outside one."""
+    top = repository(folder)
+    done = git(top, "rev-parse", "--git-path", "info/exclude") if top else None
+    if not done or done.returncode:
+        return None
+    return top / done.stdout.rstrip("\n")
+
+
+def hide(folder):
+    """Ignore what is in `folder` in every commit of this clone. In an older commit, which has no
+    ignore file here, git would stop at the unpacked files it does not track, and `git add -A`
+    would take them. Not the folder itself: `git add .ravdo/pin.json` would then fail. Best
+    effort: a sandboxed worker cannot write there, and its launch did."""
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        path = exclude_file(folder)
+        if path is None:
+            return
+        rel = os.path.relpath(os.path.realpath(str(folder)), str(repository(folder)))
+        line = "/" + re.sub(r"([\\*?\[])", r"\\\1", rel.replace(os.sep, "/")) + "/*"
+        old = path.read_bytes() if path.is_file() else b""
+        if line.encode("utf-8") in old.splitlines():
+            return
+        path.parent.mkdir(exist_ok=True)
+        start = b"\n" if old and not old.endswith(b"\n") else b""
+        with open(str(path), "ab") as fh:
+            fh.write(start + f"{HIDE_NOTE}\n{line}\n".encode())
 
 
 @contextlib.contextmanager
@@ -410,6 +465,7 @@ def ready(folder):
             return
         refuse_edits(folder)
         with release(pin, origin or source(folder)) as tree:
+            hide(folder)
             sync(tree, folder)
         if checksum(entries(folder)) != pin["sha256"]:
             raise PinError(
