@@ -1,9 +1,15 @@
 ---
 id: RV-18
 title: '[AR-004] README picture in a Mac window frame'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-24T22:22:55Z'
+updated_date: '2026-12-24T22:26:17Z'
+field_updated_at:
+  status: '2026-12-24T22:24:35.188Z'
+  assignee: '2026-12-24T22:24:35.188Z'
+  content: '2026-12-24T22:26:17.111Z'
 labels:
   - P2
   - size-S
@@ -16,6 +22,11 @@ ordinal: 18000
 workflow_history:
   - at: '2026-12-24T22:22:55Z'
     status: To Do
+  - at: '2026-12-24T22:24:35Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-24T22:26:17Z'
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -45,9 +56,29 @@ ADR-0001 (`docs/records/adr/0001-stack-and-layers.md`) is not affected. `docs/im
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The README picture shows the unretouched game picture in a drawn window with three buttons, the title, rounded corners and a shadow
-- [ ] #2 The corners and shadow look clean on GitHub's light and dark backgrounds
-- [ ] #3 One documented command remakes the picture from a new shot, with no new dependency
-- [ ] #4 `check --full` passes
+- [x] #1 The README picture shows the unretouched game picture in a drawn window with three buttons, the title, rounded corners and a shadow
+- [x] #2 The corners and shadow look clean on GitHub's light and dark backgrounds
+- [x] #3 One documented command remakes the picture from a new shot, with no new dependency
+- [x] #4 `check --full` passes
 - [ ] #5 The human has approved the picture before it is pushed
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Add tools/frame.gd: render the title bar with Godot, then assemble the window, hairline and shadow around an untouched shot.
+2. Add 'sh tools/dev.sh frame' as the one command.
+3. Review on light and dark backgrounds, compare pixels, replace docs/images/match.png.
+4. Update CONTRIBUTING.md, docs/development.md and the README alt text; run check --full and smoke.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+tools/frame.gd draws the window; sh tools/dev.sh frame remakes docs/images/match.png (1354x842, 738849 bytes) from reports/shot/3-hit.png.
+Compared with the source shot: 0 different pixels outside the two bottom corners, 121 inside them. The outermost pixels are fully transparent, so the shadow is not cut off.
+Looked at it on #ffffff and #0d1117, at full size, 830 px wide and enlarged: no fringes. On #0d1117 the shadow barely shows; the border marks the window's edge.
+check --full: All checks passed. smoke: exit 0. A shot run left match.png unchanged.
+No failing test was written first; the pixel comparison was a one-time script and is not in the repo.
+Open: the human has to approve the picture before it is pushed.
+<!-- SECTION:NOTES:END -->
